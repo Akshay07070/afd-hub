@@ -1,0 +1,1193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AFD hub</title>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
+
+<style>
+  :root { --brand:#2563eb; --brand2:#7c3aed; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); }
+  .hidden { display:none !important; }
+  
+  /* लोगो और हेडर स्टाइल */
+  .brand-logo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    color: inherit;
+  }
+  .brand-logo svg {
+    width: 32px;
+    height: 32px;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
+  }
+  .brand-text {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+  }
+  .brand-text span {
+    font-weight: 500;
+    opacity: 0.9;
+  }
+
+  /* लॉगिन स्क्रीन */
+  #loginPage { position: fixed; inset: 0; background: linear-gradient(135deg, var(--brand), var(--brand2)); display: flex; justify-content: center; align-items: center; padding: 20px; z-index: 9999; }
+  .login-card { background: #fff; padding: 35px 30px; border-radius: 20px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 20px 40px rgba(0,0,0,0.2); }
+  .login-card .brand-logo { justify-content: center; margin-bottom: 10px; }
+  .login-card .brand-text { color: var(--ink); }
+  .login-card .brand-text span { color: var(--brand); }
+  .login-card p { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+  .tabs { display: flex; border-bottom: 2px solid var(--line); margin-bottom: 25px; }
+  .tabs button { flex: 1; background: none; border: none; padding: 10px; font-size: 16px; font-weight: bold; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; transition: 0.2s;}
+  .tabs button.active { color: var(--brand); border-bottom-color: var(--brand); }
+  .login-card input { width: 100%; padding: 14px; margin-bottom: 15px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; outline: none; font-family: inherit; background: #f8fafc; transition: 0.2s; }
+  .login-card input:focus { border-color: var(--brand); background: #fff; box-shadow: 0 0 0 3px rgba(37,99,235,0.1); }
+  .login-card .btn-login { width: 100%; padding: 14px; background: linear-gradient(135deg, var(--brand), var(--brand2)); color: #fff; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 5px; transition: 0.2s; }
+  .login-card .btn-login:hover { filter: brightness(1.1); transform: translateY(-2px); }
+
+  /* मुख्य वेबसाइट */
+  header { background:linear-gradient(135deg,var(--brand),var(--brand2)); color:#fff; padding:16px 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;}
+  header .brand-logo { color: #fff; }
+  .sub-status { font-size:13px; opacity:.95; margin-top:5px; font-weight:500; margin-left: 40px; }
+  .btn-plan { background:#fff; color:var(--brand); border:none; padding:8px 16px; border-radius:20px; font-weight:bold; cursor:pointer; box-shadow:0 2px 10px rgba(0,0,0,0.2); margin-right:5px;}
+  .btn-logout { background:#ef4444; color:#fff; border:none; padding:8px 16px; border-radius:20px; font-weight:bold; cursor:pointer; }
+  .badge { background:#22c55e; color:#fff; padding:2px 8px; border-radius:10px; font-size:10px; margin-left:5px; }
+
+  .navbar { background: #fff; border-bottom: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,0.03); position: sticky; top: 0; z-index: 100; }
+  .nav-container { display: flex; max-width: 1100px; margin: 0 auto; padding: 0 24px; overflow-x: auto; }
+  .nav-link { background: none; border: none; padding: 15px 20px; font-size: 15px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; transition: 0.2s; white-space: nowrap; font-family: inherit; }
+  .nav-link:hover { color: var(--brand); background: #f8fafc; }
+  .nav-link.active { color: var(--brand); border-bottom-color: var(--brand); }
+
+  #homeView, #pricingView, #toolView { padding:32px 24px; max-width:1100px; margin:0 auto; }
+  .services { display:grid; gap:18px; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); margin-top:20px;}
+  .service-card { background:#fff; border-radius:14px; padding:24px 20px; cursor:pointer; border:2px solid transparent; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05); transition:0.2s;}
+  .service-card:hover { transform:translateY(-3px); border-color:var(--brand); }
+  .service-icon { font-size:38px; margin-bottom:10px; }
+  .service-price { display:inline-block; padding:6px 14px; border-radius:20px; background:#eef4ff; color:var(--brand); font-weight:700; margin-top:10px;}
+  
+  .pricing-grid { display:grid; gap:20px; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); margin-top:30px; }
+  .price-card { background:#fff; padding:30px 20px; border-radius:16px; text-align:center; box-shadow:0 4px 20px rgba(0,0,0,0.05); border:2px solid var(--line); }
+  .price-card .amount { font-size:36px; font-weight:800; color:var(--brand); margin-bottom:10px; }
+  .price-card button { width:100%; padding:12px; border:none; border-radius:8px; background:var(--brand); color:#fff; font-size:16px; font-weight:bold; cursor:pointer; }
+
+  .tool-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
+  .back-btn { background:#fff; border:1px solid #ccc; padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:bold;}
+  .tool-body { background:#fff; border-radius:14px; padding:24px; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05); }
+  .btn-process { background:linear-gradient(135deg,var(--brand),var(--brand2)); color:#fff; border:none; padding:12px 24px; border-radius:8px; font-size:16px; font-weight:bold; cursor:pointer; margin-top:10px; width:100%; transition:0.2s;}
+  .btn-process:disabled { opacity:0.5; cursor:not-allowed; }
+  
+  input[type="file"] { display:block; width:100%; padding:12px; border:2px dashed #c7d2e3; border-radius:10px; background:#f8fafc; margin-bottom:15px;}
+  .file-list { margin:14px 0; padding:0; list-style:none; background:#f8fafc; border-radius:10px; max-height:220px; overflow:auto; }
+  .file-list li { padding:10px 14px; border-bottom:1px solid #eef2f7; display:flex; justify-content:space-between; font-size:13px; }
+  .file-list .rm { background:none; border:none; color:#ef4444; cursor:pointer; }
+  
+  iframe.tool-frame { width:100%; height:80vh; border:1px solid var(--line); border-radius:10px; background:#fff; }
+
+  /* UTR Payment Modal */
+  .modal { position:fixed; inset:0; background:rgba(15,23,42,.7); display:flex; align-items:center; justify-content:center; z-index:1000; padding:20px;}
+  .modal-box { background:#fff; border-radius:16px; padding:26px; max-width:400px; width:100%; text-align:center; }
+  .modal-box h3 { margin:0 0 10px; }
+  .qr-wrap { padding:10px; border:1px solid var(--line); border-radius:12px; display:inline-block; margin:15px 0; min-height:180px; min-width:180px; background:#fff;}
+  .upi-info { font-family:monospace; background:#f1f5f9; padding:10px; border-radius:8px; margin-bottom:15px; font-size:14px; font-weight:bold;}
+  .utr-input { width:100%; padding:12px; border:1px solid #ccc; border-radius:8px; font-size:16px; text-align:center; letter-spacing:2px; margin-bottom:15px; outline:none; font-weight:bold;}
+  .utr-input:focus { border-color:var(--brand); }
+  .btn-submit { background:var(--brand); color:#fff; border:none; padding:12px; border-radius:8px; width:100%; font-size:16px; font-weight:bold; cursor:pointer; transition:0.2s;}
+  .btn-submit:disabled { background:#94a3b8; cursor:not-allowed; }
+  .btn-cancel { background:#ef4444; color:#fff; border:none; padding:10px; border-radius:8px; width:100%; margin-top:10px; cursor:pointer;}
+
+  /* Passport Photo Specific */
+  .photo-container { max-height: 450px; overflow: hidden; margin-bottom: 15px; border-radius: 10px; }
+  #passportImg { max-width: 100%; display: block; }
+  #layoutCanvas { max-width: 100%; height: auto; border: 1px solid #ccc; margin-top: 15px; display: none; border-radius: 5px; }
+</style>
+</head>
+<body>
+
+<!-- 1. लॉगिन स्क्रीन -->
+<div id="loginPage">
+  <div class="login-card">
+    
+    <!-- 🟢 नया यूनिक लोगो -->
+    <div class="brand-logo">
+      <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="logoGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#2563eb" />
+            <stop offset="100%" stop-color="#7c3aed" />
+          </linearGradient>
+        </defs>
+        <path d="M50 5 L93 25 L93 75 L50 95 L7 75 L7 25 Z" fill="url(#logoGrad1)" />
+        <text x="50%" y="56%" dominant-baseline="middle" text-anchor="middle" fill="white" font-size="28" font-weight="900" font-family="system-ui, sans-serif">AFD</text>
+      </svg>
+      <div class="brand-text">AFD <span>hub</span></div>
+    </div>
+
+    <p>अपनी सभी जरूरी सर्विसेज एक ही जगह पाएं</p>
+    
+    <div class="tabs">
+      <button id="tabLogin" class="active" onclick="switchTab('login')">Login</button>
+      <button id="tabRegister" onclick="switchTab('register')">New Register</button>
+    </div>
+    <div id="formLogin">
+      <input type="text" id="loginPhone" maxlength="10" placeholder="10 अंकों का मोबाइल नंबर">
+      <input type="password" id="loginPassword" maxlength="72" placeholder="पासवर्ड">
+      <button class="btn-login" onclick="login()">Login</button>
+    </div>
+    <div id="formRegister" class="hidden">
+      <input type="text" id="regName" placeholder="आपका पूरा नाम (Full Name)">
+      <input type="text" id="regPhone" maxlength="10" placeholder="10 अंकों का मोबाइल नंबर">
+      <input type="password" id="regPassword" maxlength="72" placeholder="पासवर्ड (कम से कम 8 अक्षर)">
+      <button class="btn-login" onclick="register()">Create Account</button>
+    </div>
+  </div>
+</div>
+
+<!-- 2. मुख्य वेबसाइट -->
+<div id="appContent" class="hidden">
+  <header>
+    <div>
+      <!-- 🟢 हेडर में लोगो -->
+      <div class="brand-logo">
+        <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="logoGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="100%" stop-color="#dbeafe" />
+            </linearGradient>
+          </defs>
+          <path d="M50 5 L93 25 L93 75 L50 95 L7 75 L7 25 Z" fill="url(#logoGrad2)" />
+          <text x="50%" y="56%" dominant-baseline="middle" text-anchor="middle" fill="#2563eb" font-size="28" font-weight="900" font-family="system-ui, sans-serif">AFD</text>
+        </svg>
+        <div class="brand-text">AFD <span>hub</span></div>
+      </div>
+      <div class="sub-status" id="subStatus">Not Logged In</div>
+    </div>
+    <div>
+      <button class="btn-plan" onclick="showPricing()">⭐ Buy Premium</button>
+      <button class="btn-logout" onclick="logout()">Logout</button>
+    </div>
+  </header>
+
+  <nav class="navbar">
+    <div class="nav-container">
+      <button class="nav-link active" id="navHomeBtn" onclick="goHome()">🏠 Home</button>
+      <button class="nav-link" id="navPricingBtn" onclick="showPricing()">💎 Premium Plans</button>
+    </div>
+  </nav>
+
+  <main id="homeView">
+    <h2 style="text-align:center;">Choose a Service</h2>
+    <div class="services" id="servicesGrid"></div>
+  </main>
+
+  <section id="pricingView" class="hidden">
+    <div class="tool-header">
+      <button class="back-btn" onclick="goHome()">← Back</button>
+      <h2 style="margin:0;">Choose Your Plan</h2>
+    </div>
+    <div class="pricing-grid" id="planGrid"></div>
+  </section>
+
+  <section id="toolView" class="hidden">
+    <div class="tool-header">
+      <button class="back-btn" onclick="goHome()">← Back</button>
+      <h2 id="toolTitle" style="margin:0;"></h2>
+    </div>
+    <div class="tool-body" id="toolBody"></div>
+  </section>
+</div>
+
+<!-- 3. UTR पेमेंट मॉडल -->
+<div class="modal hidden" id="utrModal">
+  <div class="modal-box">
+    <h3>💰 UPI Payment</h3>
+    <p style="font-size:13px; color:#666;">QR स्कैन करके पैसे भेजें और नीचे UTR (Transaction ID) डालें</p>
+    <h2 style="color:var(--brand); margin:10px 0;">₹<span id="utrAmount">0</span></h2>
+    <div class="qr-wrap" id="utrQrContainer"></div>
+    <div class="upi-info" id="utrUpiId">loading...</div>
+    <input type="text" id="utrInput" class="utr-input" placeholder="12 अंकों का UTR / Ref No." maxlength="12">
+    <button class="btn-submit" id="utrSubmitBtn" onclick="submitUTR()">✅ Submit UTR</button>
+    <button class="btn-cancel" onclick="cancelUTR()">Cancel</button>
+    <p id="utrStatusMsg" style="font-size:13px; color:green; margin-top:15px; font-weight:bold; display:none;"></p>
+  </div>
+</div>
+
+<!-- 4. AADHAAR TOOL HTML -->
+<textarea id="aadhaarSrcdoc" hidden>
+<!-- आधार कार्ड वाला कोड यहाँ पेस्ट रहेगा (जो आपके पास पहले से है) -->
+</textarea>
+
+<script>
+let currentService = null;
+let currentPhone = localStorage.getItem('csc_phone') || null;
+let currentName = localStorage.getItem('csc_name') || null;
+let currentExpiry = localStorage.getItem('csc_expiry') || 0;
+let currentPaymentType = null;
+let currentPlanId = null;
+
+const SERVICES = {
+  passportPhoto12: { name: "12 Photos (4x6 Paper)", icon: "📸", price: 50 },
+  passportPhoto6:  { name: "6 Photos (4x6 Paper)", icon: "📸", price: 30 },
+  cropImage:     { name: "Crop Image", icon: "✂️", price: 10 },
+  resizeImage:   { name: "Resize Photo", icon: "📐", price: 10 },
+  compressImage: { name: "Compress Image", icon: "🗜️", price: 10 },
+  mirrorImage:   { name: "Mirror Image", icon: "🪞", price: 10 },
+  pdfToJpg:      { name: "PDF to JPG", icon: "🖼️", price: 20 },
+  imgToPdf:      { name: "JPG to PDF", icon: "📄", price: 20 },
+  mergePdf:      { name: "Merge PDF", icon: "🔗", price: 20 },
+  splitPdf:      { name: "Split PDF", icon: "📑", price: 20 },
+  compressPdf:   { name: "Compress PDF", icon: "📉", price: 20 },
+  aadhaarPrint:  { name: "Aadhaar Print", icon: "🆔", price: 20 }
+};
+
+const PLANS = {
+  monthly: { name: "Monthly Plan", price: 299, desc: "30 Days Unlimited", days: 30 },
+  quarterly: { name: "3 Months Plan", price: 799, desc: "90 Days Unlimited", days: 90 },
+  yearly: { name: "Yearly Plan", price: 2499, desc: "365 Days Unlimited", days: 365 }
+};
+
+let UPI_CONFIG = { upiId: "paytm.s16c86i@pty", name: "AFD hub" };
+fetch('/api/config').then(r=>r.json()).then(d => UPI_CONFIG = d).catch(e=>console.log("Config error"));
+
+function switchTab(tab) {
+  if(tab === 'login') {
+    document.getElementById('tabLogin').classList.add('active'); document.getElementById('tabRegister').classList.remove('active');
+    document.getElementById('formLogin').classList.remove('hidden'); document.getElementById('formRegister').classList.add('hidden');
+  } else {
+    document.getElementById('tabRegister').classList.add('active'); document.getElementById('tabLogin').classList.remove('active');
+    document.getElementById('formRegister').classList.remove('hidden'); document.getElementById('formLogin').classList.add('hidden');
+  }
+}
+
+function setActiveNav(id) {
+  document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
+  const activeLink = document.getElementById(id); if(activeLink) activeLink.classList.add('active');
+}
+
+function updateStatusUI() {
+  let statusHtml = "";
+  if (currentExpiry > Date.now()) {
+    statusHtml = `Premium Active <span class="badge">Until ${new Date(parseInt(currentExpiry)).toLocaleDateString()}</span>`;
+  } else { statusHtml = `Free User`; }
+  document.getElementById('subStatus').innerHTML = `👤 ${currentName || 'Guest'} | ${statusHtml}`;
+  renderHome();
+}
+
+function isPremium() { return currentExpiry > Date.now(); }
+
+async function register() {
+  const name = document.getElementById('regName').value.trim();
+  const phone = document.getElementById('regPhone').value.trim();
+  const password = document.getElementById('regPassword').value;
+  if(name.length < 2) return alert("कृपया अपना पूरा नाम डालें");
+  if(!/^\d{10}$/.test(phone)) return alert("सही 10 अंकों का नंबर डालें");
+  if(password.length < 8) return alert("पासवर्ड कम से कम 8 अक्षरों का होना चाहिए");
+  try {
+    const res = await fetch('/api/register', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ phone, name, password }) });
+    const data = await res.json();
+    if(data.success) { alert("✅ रजिस्ट्रेशन सफल!"); document.getElementById('loginPhone').value = phone; switchTab('login'); } else { alert(data.error); }
+  } catch(e) { alert("सर्वर से कनेक्ट नहीं हो पा रहा है।"); }
+}
+
+async function login() {
+  const phone = document.getElementById('loginPhone').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  if(!/^\d{10}$/.test(phone)) return alert("सही 10 अंकों का नंबर डालें");
+  if(!password) return alert("पासवर्ड डालें");
+  try {
+    const res = await fetch('/api/login', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ phone, password }) });
+    const data = await res.json();
+    if(data.success) {
+      currentPhone = phone; currentName = data.user.name; currentExpiry = data.user.expiry;
+      localStorage.setItem('csc_phone', phone); localStorage.setItem('csc_name', currentName); localStorage.setItem('csc_expiry', currentExpiry);
+      document.getElementById('loginPage').classList.add('hidden'); document.getElementById('appContent').classList.remove('hidden');
+      setActiveNav('navHomeBtn'); updateStatusUI();
+    } else { alert(data.error); }
+  } catch(e) { alert("सर्वर से कनेक्ट नहीं हो पा रहा है।"); }
+}
+
+function logout() {
+  fetch('/api/logout', { method: 'POST' }).catch(() => {});
+  localStorage.removeItem('csc_phone'); localStorage.removeItem('csc_name'); localStorage.removeItem('csc_expiry');
+  currentPhone = null; currentName = null; currentExpiry = 0;
+  document.getElementById('loginPhone').value = '';
+  document.getElementById('loginPassword').value = '';
+  document.getElementById('regName').value = '';
+  document.getElementById('regPhone').value = '';
+  document.getElementById('regPassword').value = '';
+  switchTab('login');
+  document.getElementById('appContent').classList.add('hidden'); document.getElementById('loginPage').classList.remove('hidden');
+}
+
+// ... (ऊपर का कोड वैसा ही रहेगा)
+
+// 🟢 AUTO-LOGIN LOGIC (यहाँ बदलाव किया गया है)
+async function checkAutoLogin() {
+  try {
+    const res = await fetch('/api/session');
+    const data = await res.json();
+    if (data.success) {
+      currentPhone = data.user.phone;
+      currentName = data.user.name;
+      currentExpiry = data.user.expiry;
+      document.getElementById('loginPage').classList.add('hidden');
+      document.getElementById('appContent').classList.remove('hidden');
+      setActiveNav('navHomeBtn');
+      updateStatusUI();
+    } else {
+      logout();
+    }
+  } catch(e) {
+    logout();
+  }
+}
+
+// पेज लोड होते ही ऑटो-लॉगिन चेक करें
+checkAutoLogin();
+
+function renderHome() {
+  // ... (यह फंक्शन पहले जैसा ही रहेगा)
+  const grid = document.getElementById("servicesGrid"); if(!grid) return; grid.innerHTML = "";
+  Object.entries(SERVICES).forEach(([id, s]) => {
+    const card = document.createElement("div"); card.className = "service-card";
+    card.innerHTML = `<div class="service-icon">${s.icon}</div><h3 style="margin:0 0 10px;">${s.name}</h3><div class="service-price">${isPremium() ? 'FREE' : '₹'+s.price}</div>`;
+    card.onclick = () => openTool(id); grid.appendChild(card);
+  });
+}
+
+// ... (बाकी नीचे का पूरा कोड वैसा ही रहेगा)
+
+function renderHome() {
+  const grid = document.getElementById("servicesGrid"); if(!grid) return; grid.innerHTML = "";
+  Object.entries(SERVICES).forEach(([id, s]) => {
+    const card = document.createElement("div"); card.className = "service-card";
+    card.innerHTML = `<div class="service-icon">${s.icon}</div><h3 style="margin:0 0 10px;">${s.name}</h3><div class="service-price">${isPremium() ? 'FREE' : '₹'+s.price}</div>`;
+    card.onclick = () => openTool(id); grid.appendChild(card);
+  });
+}
+
+function renderPricing() {
+  const grid = document.getElementById("planGrid"); if(!grid) return; grid.innerHTML = "";
+  Object.entries(PLANS).forEach(([id, p]) => {
+    const card = document.createElement("div"); card.className = "price-card";
+    card.innerHTML = `<h3>${p.name}</h3><div class="amount">₹${p.price}</div><p>${p.desc}</p><button onclick="buyPlan('${id}')">Buy Now</button>`;
+    grid.appendChild(card);
+  });
+}
+
+function showPricing() { setActiveNav('navPricingBtn'); document.getElementById("homeView").classList.add("hidden"); document.getElementById("toolView").classList.add("hidden"); document.getElementById("pricingView").classList.remove("hidden"); }
+function goHome() { setActiveNav('navHomeBtn'); document.getElementById("pricingView").classList.add("hidden"); document.getElementById("toolView").classList.add("hidden"); document.getElementById("homeView").classList.remove("hidden"); updateStatusUI(); }
+
+function openTool(id) {
+  currentService = id; setActiveNav('navHomeBtn');
+  document.getElementById("homeView").classList.add("hidden"); document.getElementById("toolView").classList.remove("hidden");
+  document.getElementById("toolTitle").innerText = SERVICES[id].name;
+  const body = document.getElementById("toolBody"); body.innerHTML = "";
+  
+  if(id === 'passportPhoto12') renderPassportPhotoTool(body, 12);
+  else if(id === 'passportPhoto6') renderPassportPhotoTool(body, 6);
+  else if(id === 'cropImage') renderCropTool(body);
+  else if(id === 'resizeImage') renderResizeTool(body);
+  else if(id === 'compressImage') renderCompressImageTool(body);
+  else if(id === 'mirrorImage') renderMirrorImageTool(body);
+  else if(id === 'pdfToJpg') renderPdfToJpgTool(body);
+  else if(id === 'imgToPdf') renderImgToPdfTool(body);
+  else if(id === 'mergePdf') renderMergePdfTool(body);
+  else if(id === 'splitPdf') renderSplitPdfTool(body);
+  else if(id === 'compressPdf') renderCompressPdfTool(body);
+  else if(id === 'aadhaarPrint') renderAadhaarTool(body);
+}
+
+// ============================================
+// UTR पेमेंट लॉजिक
+// ============================================
+function processAction(callback) {
+  if (isPremium()) { callback(); return; }
+  const amount = SERVICES[currentService].price;
+  showUTRModal(amount, 'service', null, callback);
+}
+
+function buyPlan(planId) {
+  const plan = PLANS[planId];
+  showUTRModal(plan.price, 'plan', planId, () => { goHome(); });
+}
+
+function showUTRModal(amount, type, planId, onSuccess) {
+  currentPaymentType = type; currentPlanId = planId; window.onPaymentSuccess = onSuccess;
+  document.getElementById('utrAmount').innerText = amount;
+  document.getElementById('utrUpiId').innerText = UPI_CONFIG.upiId;
+  document.getElementById('utrInput').value = '';
+  document.getElementById('utrStatusMsg').style.display = 'none';
+  
+  const btn = document.getElementById('utrSubmitBtn'); btn.style.display = 'block'; btn.innerText = "✅ Submit UTR"; btn.disabled = false;
+  
+  const qrContainer = document.getElementById('utrQrContainer'); qrContainer.innerHTML = "";
+  const upiUrl = `upi://pay?pa=${encodeURIComponent(UPI_CONFIG.upiId)}&pn=${encodeURIComponent(UPI_CONFIG.name)}&am=${amount}&cu=INR`;
+  new QRCode(qrContainer, { text: upiUrl, width: 180, height: 180 });
+
+  document.getElementById('utrModal').classList.remove('hidden');
+}
+
+async function submitUTR() {
+  const utr = document.getElementById('utrInput').value.trim();
+  if(utr.length < 10) return alert("कृपया सही UTR (Transaction ID) डालें");
+
+  const btn = document.getElementById('utrSubmitBtn'); btn.innerText = "⏳ Submitting..."; btn.disabled = true;
+
+  try {
+    const amount = currentPaymentType === 'plan' ? PLANS[currentPlanId].price : SERVICES[currentService].price;
+    const controller = new AbortController(); const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+    const res = await fetch('/api/submit-utr', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ phone: currentPhone, utr, amount, type: currentPaymentType, planId: currentPlanId, serviceId: currentService }),
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId); const data = await res.json();
+    
+    if(data.success) {
+      document.getElementById('utrStatusMsg').innerText = "✅ UTR सबमिट! एडमिन अप्रूवल का इंतज़ार करें...";
+      document.getElementById('utrStatusMsg').style.display = 'block'; btn.style.display = 'none';
+      
+      const checkInterval = setInterval(async () => {
+        const statusRes = await fetch(`/api/check-utr/${currentPhone}`); const statusData = await statusRes.json();
+        if(statusData.status === 'APPROVED') {
+          clearInterval(checkInterval); document.getElementById('utrStatusMsg').innerText = "🎉 पेमेंट अप्रूव हो गया!";
+          if(currentPaymentType === 'plan') { const plan = PLANS[currentPlanId]; currentExpiry = Date.now() + (plan.days * 24 * 60 * 60 * 1000); localStorage.setItem('csc_expiry', currentExpiry); updateStatusUI(); }
+          setTimeout(() => { document.getElementById('utrModal').classList.add('hidden'); if(window.onPaymentSuccess) window.onPaymentSuccess(); }, 1000);
+        }
+      }, 3000);
+    } else { alert(data.error); btn.innerText = "✅ Submit UTR"; btn.disabled = false; }
+  } catch(e) {
+    if(e.name === 'AbortError') alert("सर्वर जवाब नहीं दे रहा है। 'node server.js' चालू है?");
+    else alert("सर्वर एरर! कृपया रीस्टार्ट करके ट्राई करें।");
+    btn.innerText = "✅ Submit UTR"; btn.disabled = false;
+  }
+}
+
+function cancelUTR() { document.getElementById('utrModal').classList.add('hidden'); window.onPaymentSuccess = null; }
+
+function triggerDownload(blob, filename) {
+  processAction(() => {
+    const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  });
+}
+
+// ============================================
+// 🟢 Passport Size Photo टूल (बॉर्डर और कट लाइन के साथ)
+// ============================================
+function renderPassportPhotoTool(body, count) {
+  body.innerHTML = `
+    <h4>Upload Photo</h4>
+    <input type="file" id="passportFile" accept="image/*">
+    <div id="passportFields" class="hidden" style="margin-top:16px">
+      <p style="font-size:13px; color:#666; margin-bottom:10px;">चेहरे को सही जगह लाएं और <b>Generate Layout</b> दबाएं। आउटपुट साइज़: <b>4×6 inch (300 DPI)</b></p>
+      <div class="photo-container" id="cropContainer">
+        <img id="passportImg" style="max-width:100%;">
+      </div>
+      <button class="btn-process" id="generateLayoutBtn" style="margin-bottom:15px;">⚙️ Generate Layout</button>
+      
+      <div id="finalPreview" class="hidden" style="text-align:center;">
+        <p style="font-size:13px; color:green; font-weight:bold; margin-bottom:10px;">✅ लेआउट तैयार है! (बॉर्डर और कटिंग लाइन के साथ)</p>
+        <canvas id="layoutCanvas"></canvas>
+        <button class="btn-process" id="passportDownload" style="margin-top:15px;">📥 Download High Quality JPG (₹${SERVICES[currentService].price})</button>
+      </div>
+    </div>
+  `;
+
+  let originalImg = null;
+  let cropper = null;
+
+  document.getElementById("passportFile").addEventListener("change", (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = (ev) => {
+      originalImg = new Image();
+      originalImg.onload = () => {
+        document.getElementById("passportFields").classList.remove("hidden");
+        const imgEl = document.getElementById("passportImg");
+        imgEl.src = ev.target.result;
+        
+        if (cropper) cropper.destroy();
+        cropper = new Cropper(imgEl, {
+          aspectRatio: 35 / 45, 
+          viewMode: 1,
+          autoCropArea: 1,
+          dragMode: 'move',
+        });
+      };
+      originalImg.src = ev.target.result;
+    };
+    r.readAsDataURL(f);
+  });
+
+  document.getElementById("generateLayoutBtn").addEventListener("click", () => {
+    if (!cropper) return;
+    
+    const canvas = document.getElementById("layoutCanvas");
+    // 4 x 6 inch at 300 DPI
+    canvas.width = 1200;
+    canvas.height = 1800;
+    
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = "#ffffff"; 
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    let photoWidth;
+    let photoHeight;
+    let cols;
+    let rows;
+    let gapX;
+    let gapY;
+
+    if (count === 12) {
+      cols = 3;
+      rows = 4;
+      photoWidth = 350;
+      photoHeight = 430;
+      gapX = 20;
+      gapY = 20;
+    } else {
+      cols = 2;
+      rows = 3;
+      photoWidth = 450;
+      photoHeight = 570;
+      gapX = 40;
+      gapY = 45;
+    }
+
+    const croppedCanvas = cropper.getCroppedCanvas({
+      width: photoWidth,
+      height: photoHeight
+    });
+
+    const totalGridW = (cols * croppedCanvas.width) + ((cols - 1) * gapX);
+    const totalGridH = (rows * croppedCanvas.height) + ((rows - 1) * gapY);
+    const startX = (canvas.width - totalGridW) / 2;
+    const startY = (canvas.height - totalGridH) / 2;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = startX + (c * (croppedCanvas.width + gapX));
+        const y = startY + (r * (croppedCanvas.height + gapY));
+        
+        ctx.drawImage(croppedCanvas, x, y);
+
+        ctx.strokeStyle = "#000000"; 
+        ctx.lineWidth = 2; 
+        ctx.strokeRect(x, y, croppedCanvas.width, croppedCanvas.height);
+        
+        ctx.strokeStyle = "#a0aec0"; 
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 5]); 
+        ctx.strokeRect(x - 5, y - 5, croppedCanvas.width + 10, croppedCanvas.height + 10);
+        ctx.setLineDash([]); 
+      }
+    }
+
+    canvas.style.display = "block";
+    document.getElementById("finalPreview").classList.remove("hidden");
+    canvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  document.getElementById("passportDownload").addEventListener("click", () => {
+    const canvas = document.getElementById("layoutCanvas");
+    canvas.toBlob((blob) => {
+      triggerDownload(blob, `Passport_Photo_${count}.jpg`);
+    }, "image/jpeg", 1.0);
+  });
+}
+
+// ============================================
+// बाकी टूल्स का कोड
+// ============================================
+function renderPdfToJpgTool(body) {
+  body.innerHTML = `<h4>Upload PDF</h4><input type="file" id="p2jFile" accept="application/pdf"><div id="p2jProgress" class="hidden" style="margin-top:15px; font-weight:bold; color:var(--brand);">⏳ Processing Pages...</div><div id="p2jResults" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(160px, 1fr)); gap:15px; margin-top:20px;"></div>`;
+  document.getElementById("p2jFile").addEventListener("change", async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    const progress = document.getElementById("p2jProgress"); const results = document.getElementById("p2jResults");
+    progress.classList.remove("hidden"); results.innerHTML = "";
+    try {
+      const buf = await file.arrayBuffer(); const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i); const vp = page.getViewport({ scale: 2.0 });
+        const canvas = document.createElement('canvas'); canvas.width = vp.width; canvas.height = vp.height;
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+        const card = document.createElement("div"); card.style.cssText = "border:1px solid var(--line); padding:10px; border-radius:10px; text-align:center; background:#fff;";
+        card.innerHTML = `<img src="${canvas.toDataURL('image/jpeg', 0.9)}" style="width:100%; border-radius:5px; margin-bottom:10px; box-shadow:0 2px 5px rgba(0,0,0,0.1);"><div style="font-size:12px; color:var(--muted); margin-bottom:8px;">Page ${i}</div><button class="btn-process" style="margin-top:0; padding:8px; font-size:13px;">📥 Download JPG</button>`;
+        card.querySelector("button").addEventListener("click", () => { canvas.toBlob((blob) => { triggerDownload(blob, `page_${i}.jpg`); }, "image/jpeg", 0.9); });
+        results.appendChild(card);
+      }
+    } catch (err) { alert("PDF लोड नहीं हो पाया।"); } finally { progress.classList.add("hidden"); }
+  });
+}
+
+function renderMirrorImageTool(body) {
+  body.innerHTML = `<h4>Upload Image</h4><input type="file" id="mirrorFile" accept="image/*"><div id="mirrorFields" class="hidden" style="margin-top:16px"><div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:15px;"><button class="btn-process" style="margin-top:0; background:#4b5563;" onclick="toggleMirror('h')">↔️ Flip Horizontal</button><button class="btn-process" style="margin-top:0; background:#4b5563;" onclick="toggleMirror('v')">↕️ Flip Vertical</button></div><canvas id="mirrorCanvas" style="max-width:100%; max-height:400px; border-radius:10px; display:block; margin:0 auto 15px auto; border:1px solid #ccc;"></canvas><button class="btn-process" id="mirrorApply">📥 Download Mirrored Image</button></div>`;
+  let originalImg = null; let flipH = false, flipV = false;
+  document.getElementById("mirrorFile").addEventListener("change", (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader(); r.onload = (ev) => { originalImg = new Image(); originalImg.onload = () => { document.getElementById("mirrorFields").classList.remove("hidden"); flipH = false; flipV = false; drawMirror(); }; originalImg.src = ev.target.result; }; r.readAsDataURL(f);
+  });
+  window.toggleMirror = (type) => { if (type === 'h') flipH = !flipH; if (type === 'v') flipV = !flipV; drawMirror(); };
+  function drawMirror() {
+    if (!originalImg) return; const canvas = document.getElementById("mirrorCanvas"); const ctx = canvas.getContext("2d");
+    canvas.width = originalImg.width; canvas.height = originalImg.height;
+    ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.save();
+    ctx.translate(flipH ? canvas.width : 0, flipV ? canvas.height : 0);
+    ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1); ctx.drawImage(originalImg, 0, 0); ctx.restore();
+  }
+  document.getElementById("mirrorApply").addEventListener("click", () => { const canvas = document.getElementById("mirrorCanvas"); canvas.toBlob((blob) => triggerDownload(blob, "mirrored.jpg"), "image/jpeg", 0.9); });
+}
+
+function renderImgToPdfTool(body) {
+  body.innerHTML = `<h4>Upload Images</h4><input type="file" id="ipFiles" accept="image/*" multiple><ul class="file-list" id="ipList"></ul><button class="btn-process" id="ipApply" disabled>📥 Convert to PDF</button>`;
+  const files = [];
+  document.getElementById("ipFiles").addEventListener("change", (e) => { Array.from(e.target.files).forEach((f) => files.push(f)); renderIpList(); e.target.value = ""; });
+  function renderIpList() {
+    const ul = document.getElementById("ipList"); ul.innerHTML = "";
+    files.forEach((f, i) => { const li = document.createElement("li"); li.innerHTML = `<span>${i + 1}. ${f.name}</span><button class="rm" data-i="${i}">✕</button>`; ul.appendChild(li); });
+    document.getElementById("ipApply").disabled = files.length === 0;
+    ul.querySelectorAll(".rm").forEach((b) => b.addEventListener("click", (ev) => { files.splice(parseInt(ev.target.dataset.i), 1); renderIpList(); }));
+  }
+  document.getElementById("ipApply").addEventListener("click", async () => {
+    const { PDFDocument } = PDFLib; const pdf = await PDFDocument.create();
+    for (const f of files) { const bytes = new Uint8Array(await f.arrayBuffer()); let img = f.type === "image/png" ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes); const page = pdf.addPage([img.width, img.height]); page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height }); }
+    triggerDownload(new Blob([await pdf.save()], { type: "application/pdf" }), "images.pdf");
+  });
+}
+
+function renderMergePdfTool(body) {
+  body.innerHTML = `<h4>Upload PDFs</h4><input type="file" id="mpFiles" accept="application/pdf" multiple><ul class="file-list" id="mpList"></ul><button class="btn-process" id="mpApply" disabled>📥 Merge PDFs</button>`;
+  const files = [];
+  document.getElementById("mpFiles").addEventListener("change", (e) => { Array.from(e.target.files).forEach((f) => files.push(f)); renderMpList(); e.target.value = ""; });
+  function renderMpList() {
+    const ul = document.getElementById("mpList"); ul.innerHTML = "";
+    files.forEach((f, i) => { const li = document.createElement("li"); li.innerHTML = `<span>${i + 1}. ${f.name}</span><button class="rm" data-i="${i}">✕</button>`; ul.appendChild(li); });
+    document.getElementById("mpApply").disabled = files.length < 2;
+    ul.querySelectorAll(".rm").forEach((b) => b.addEventListener("click", (ev) => { files.splice(parseInt(ev.target.dataset.i), 1); renderMpList(); }));
+  }
+  document.getElementById("mpApply").addEventListener("click", () => {
+    processAction(async () => {
+      const formData = new FormData(); for(let f of files) formData.append('pdfs', f);
+      document.getElementById("mpApply").innerText = "⏳ Merging...";
+      try {
+        const res = await fetch('/api/merge-pdf', { method: 'POST', body: formData });
+        if(!res.ok) throw new Error("Merge failed");
+        const blob = await res.blob(); const url = URL.createObjectURL(blob);
+        const a = document.createElement("a"); a.href = url; a.download = "merged.pdf"; a.click();
+      } catch(e) { alert("PDF Merge failed. Server check karein."); }
+      document.getElementById("mpApply").innerText = "📥 Merge PDFs";
+    });
+  });
+}
+
+function renderSplitPdfTool(body) {
+  body.innerHTML = `<h4>Upload PDF</h4><input type="file" id="spFile" accept="application/pdf"><div id="spFields" class="hidden" style="margin-top:14px"><label>Page ranges (e.g. 1-3,5)<input id="spRange" style="width:100%;padding:8px;"></label></div><button class="btn-process hidden" id="spApply">📥 Extract Pages</button>`;
+  let pdfDoc = null;
+  document.getElementById("spFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; if (!f) return; pdfDoc = await PDFLib.PDFDocument.load(new Uint8Array(await f.arrayBuffer()));
+    document.getElementById("spFields").classList.remove("hidden"); document.getElementById("spApply").classList.remove("hidden"); document.getElementById("spRange").value = `1-${pdfDoc.getPageCount()}`;
+  });
+  document.getElementById("spApply").addEventListener("click", async () => {
+    if (!pdfDoc) return; const out = await PDFLib.PDFDocument.create();
+    const pages = document.getElementById("spRange").value.split(',').flatMap(p => { if(p.includes('-')){ let[a,b]=p.split('-').map(Number); return Array.from({length:b-a+1},(_,i)=>a+i-1); } return [parseInt(p)-1]; }).filter(n => n >= 0 && n < pdfDoc.getPageCount());
+    const copied = await out.copyPages(pdfDoc, pages); copied.forEach((p) => out.addPage(p));
+    triggerDownload(new Blob([await out.save()], { type: "application/pdf" }), "extracted.pdf");
+  });
+}
+
+function renderCompressPdfTool(body) {
+  body.innerHTML = `<h4>Upload PDF</h4><input type="file" id="cpFile" accept="application/pdf"><div id="cpSettings" class="hidden" style="margin-top:15px; background:#f8fafc; padding:15px; border-radius:10px; border:1px solid #e2e8f0;"><label style="display:block; margin-bottom:15px; font-weight:bold; font-size:14px;">Compression Level:<select id="cpLevel" style="width:100%; padding:10px; margin-top:5px; border-radius:8px; border:1px solid #ccc; font-family:inherit; outline:none;"><option value="low">Low (Best Quality)</option><option value="medium" selected>Medium (Recommended)</option><option value="high">High (Smallest Size)</option></select></label><label style="display:block; margin-bottom:15px; font-weight:bold; font-size:14px;">Target Size (KB) - Optional:<input type="number" id="cpTarget" placeholder="e.g. 500" min="10" style="width:100%; padding:10px; margin-top:5px; border-radius:8px; border:1px solid #ccc; font-family:inherit; outline:none;"></label><button class="btn-process" id="cpApply">📥 Compress & Download</button></div><div id="cpInfo" class="preview-box hidden" style="margin-top:15px;"></div>`;
+  let file = null;
+  document.getElementById("cpFile").addEventListener("change", (e) => {
+    file = e.target.files[0];
+    if (file) { document.getElementById("cpSettings").classList.remove("hidden"); document.getElementById("cpInfo").classList.remove("hidden"); document.getElementById("cpInfo").innerHTML = `Original Size: <b>${(file.size / 1024).toFixed(1)} KB</b>`; }
+  });
+  document.getElementById("cpApply").addEventListener("click", async () => {
+    if (!file) return; const level = document.getElementById("cpLevel").value; const targetKB = parseInt(document.getElementById("cpTarget").value) || 0;
+    const btn = document.getElementById("cpApply"); btn.innerText = "⏳ Compressing..."; btn.disabled = true;
+    try {
+      const pdf = await PDFLib.PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { updateMetadata: false });
+      let saveOptions = {};
+      if (level === 'low') saveOptions = { useObjectStreams: false, addDefaultPage: false };
+      else if (level === 'medium') saveOptions = { useObjectStreams: true, addDefaultPage: false };
+      else if (level === 'high') { pdf.setTitle(''); pdf.setAuthor(''); pdf.setSubject(''); pdf.setKeywords([]); pdf.setProducer('AFD hub'); pdf.setCreator('AFD hub'); saveOptions = { useObjectStreams: true, addDefaultPage: false, objectsPerTick: 50 }; }
+      const out = await pdf.save(saveOptions); const newBlob = new Blob([out], { type: "application/pdf" });
+      const newSizeKB = newBlob.size / 1024; const oldSizeKB = file.size / 1024; const reduction = ((oldSizeKB - newSizeKB) / oldSizeKB * 100).toFixed(1);
+      document.getElementById("cpInfo").innerHTML = `Original: <b>${oldSizeKB.toFixed(1)} KB</b> <br>New Size: <b style="color:#16a34a; font-size:16px;">${newSizeKB.toFixed(1)} KB</b> <br>Reduced by: <b>${reduction}%</b>`;
+      triggerDownload(newBlob, "compressed.pdf");
+    } catch (err) { alert("PDF Compress नहीं हो पाया।"); } finally { btn.innerText = "📥 Compress & Download"; btn.disabled = false; }
+  });
+}
+
+function renderResizeTool(body) {
+  body.innerHTML = `<h4>Upload Image</h4><input type="file" id="rsFile" accept="image/*"><div id="rsFields" class="hidden" style="margin-top:16px"><label>Width (px)<input type="number" id="rsW"></label><label>Height (px)<input type="number" id="rsH"></label></div><button class="btn-process hidden" id="rsApply">📥 Resize & Download</button>`;
+  let img = null;
+  document.getElementById("rsFile").addEventListener("change", (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = (ev) => { img = new Image(); img.onload = () => { document.getElementById("rsW").value = img.width; document.getElementById("rsH").value = img.height; document.getElementById("rsFields").classList.remove("hidden"); document.getElementById("rsApply").classList.remove("hidden"); }; img.src = ev.target.result; }; r.readAsDataURL(f); });
+  document.getElementById("rsApply").addEventListener("click", () => { if (!img) return; const c = document.createElement("canvas"); c.width = parseInt(document.getElementById("rsW").value); c.height = parseInt(document.getElementById("rsH").value); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); c.toBlob((blob) => triggerDownload(blob, "resized.jpg"), "image/jpeg", 0.9); });
+}
+
+function renderCompressImageTool(body) {
+  body.innerHTML = `<h4>Upload Image</h4><input type="file" id="ciFile" accept="image/*"><div id="ciFields" class="hidden" style="margin-top:16px"><label>Quality (10-100)<input type="number" id="ciQ" value="70"></label></div><button class="btn-process hidden" id="ciApply">📥 Compress & Download</button>`;
+  let img = null;
+  document.getElementById("ciFile").addEventListener("change", (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = (ev) => { img = new Image(); img.onload = () => { document.getElementById("ciFields").classList.remove("hidden"); document.getElementById("ciApply").classList.remove("hidden"); }; img.src = ev.target.result; }; r.readAsDataURL(f); });
+  document.getElementById("ciApply").addEventListener("click", () => { if (!img) return; const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; c.getContext("2d").drawImage(img, 0, 0); c.toBlob((blob) => triggerDownload(blob, "compressed.jpg"), "image/jpeg", parseInt(document.getElementById("ciQ").value) / 100); });
+}
+
+function renderCropTool(body) {
+  body.innerHTML = `<h4>Upload Image</h4><input type="file" id="cropFile" accept="image/*">`;
+  document.getElementById("cropFile").addEventListener("change", (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader(); r.onload = (ev) => {
+      const img = new Image(); img.onload = () => {
+        body.innerHTML = `<div style="max-height:400px; overflow:hidden;" id="cropContainer"><img id="cropImg" src="${ev.target.result}" style="max-width:100%;"></div><button class="btn-process" id="cropApply" style="margin-top:10px;">📥 Download Cropped</button>`;
+        const cropper = new Cropper(document.getElementById("cropImg"), { aspectRatio: NaN, viewMode: 1 });
+        document.getElementById("cropApply").addEventListener("click", () => { cropper.getCroppedCanvas().toBlob((blob) => triggerDownload(blob, "cropped.jpg"), "image/jpeg", 0.9); });
+      }; img.src = ev.target.result;
+    }; r.readAsDataURL(f);
+  });
+}
+
+function renderAadhaarTool(body) {
+  let aadhaarFront = null;
+  let aadhaarBack = null;
+  let aadhaarQueue = [];
+  let cropper = null;
+  let cropSide = null;
+
+  body.innerHTML = `
+    <style>
+      .aadhaar-wrap { display:grid; gap:16px; }
+      .aadhaar-pdf { border:1px solid #bfdbfe; border-radius:12px; padding:14px 16px; background:#eff6ff; }
+      .aadhaar-pdf label { display:block; font-weight:800; margin-bottom:8px; }
+      .aadhaar-pdf-status { color:#64748b; font-size:13px; margin-top:8px; }
+      .aadhaar-uploads { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
+      .aadhaar-card { border:1px dashed #cbd5e1; border-radius:12px; padding:16px; background:#f8fafc; min-width:0; }
+      .aadhaar-card-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; font-weight:700; }
+      .aadhaar-preview { width:100%; aspect-ratio:3/2; border:1px solid #dbe3ef; border-radius:8px; background:#fff; display:flex; align-items:center; justify-content:center; overflow:hidden; margin:10px 0; }
+      .aadhaar-preview img { width:100%; height:100%; object-fit:contain; }
+      .aadhaar-preview-empty { color:#94a3b8; font-size:13px; }
+      .aadhaar-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+      .aadhaar-mini { border:none; border-radius:8px; padding:9px 10px; cursor:pointer; font-weight:700; background:#e2e8f0; color:#334155; }
+      .aadhaar-mini.danger { background:#fecdd3; color:#be123c; }
+      .aadhaar-mini:disabled { opacity:.45; cursor:not-allowed; }
+      .aadhaar-add { width:100%; max-width:260px; margin:0 auto; border:none; border-radius:8px; padding:11px 16px; background:#22c55e; color:#fff; font-weight:800; cursor:pointer; }
+      .aadhaar-add:disabled { opacity:.45; cursor:not-allowed; }
+      .aadhaar-info { border-left:4px solid #2563eb; background:#eff6ff; border-radius:8px; padding:10px 12px; color:#475569; font-size:13px; }
+      .aadhaar-queue { border:1px solid #e2e8f0; border-radius:12px; padding:16px; background:#fff; }
+      .aadhaar-queue h3 { margin:0 0 12px; }
+      .aadhaar-empty { text-align:center; color:#94a3b8; padding:28px 10px; }
+      .aadhaar-queue-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; }
+      .aadhaar-queue-item { position:relative; border:1px solid #dbe3eb; border-radius:10px; padding:10px; background:#f8fafc; }
+      .aadhaar-queue-title { font-size:12px; color:#475569; margin-bottom:7px; padding-right:34px; }
+      .aadhaar-queue-sides { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+      .aadhaar-queue-side { min-width:0; text-align:center; font-size:10px; color:#64748b; }
+      .aadhaar-thumb { width:100%; aspect-ratio:3/2; object-fit:contain; border-radius:4px; border:1px solid #cbd5e1; background:#fff; display:block; }
+      .aadhaar-remove { position:absolute; top:6px; right:6px; border:none; background:#ef4444; color:#fff; width:24px; height:24px; border-radius:6px; cursor:pointer; font-size:16px; line-height:1; }
+      .aadhaar-buttons { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+      .aadhaar-btn { border:none; border-radius:8px; padding:11px 16px; font-weight:800; cursor:pointer; }
+      .aadhaar-btn.primary { background:#22c55e; color:#fff; }
+      .aadhaar-btn.print { background:#475569; color:#fff; }
+      .aadhaar-btn.clear { background:#94a3b8; color:#fff; }
+      .aadhaar-btn:disabled { opacity:.45; cursor:not-allowed; }
+      .aadhaar-modal { position:fixed; inset:0; z-index:3000; background:rgba(15,23,42,.75); display:none; align-items:center; justify-content:center; padding:20px; }
+      .aadhaar-modal.open { display:flex; }
+      .aadhaar-modal-box { background:#fff; width:min(700px,96vw); border-radius:14px; padding:16px; }
+      .aadhaar-crop-stage { max-height:60vh; overflow:hidden; background:#f1f5f9; }
+      .aadhaar-crop-stage img { max-width:100%; display:block; }
+      .aadhaar-crop-options { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:13px; }
+      .aadhaar-crop-options select { padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; }
+    </style>
+
+    <div class="aadhaar-wrap">
+      <div class="aadhaar-uploads">
+        ${aadhaarUploadCard('front', 'Front Side')}
+        ${aadhaarUploadCard('back', 'Back Side')}
+      </div>
+      <button class="aadhaar-add" id="aadhaarAdd" disabled>➕ Add Card to Queue</button>
+      <div class="aadhaar-info">Front और Back के लिए image या PDF upload करें। PDF के पहले 2 pages दोनों sides में लगेंगे। Password लगी PDF पर password enter करें। Re-Crop se free crop, Aadhaar 3:2, ya square 1:1 choose करें।</div>
+      <div class="aadhaar-queue">
+        <h3>📋 Queue (<span id="aadhaarCount">0</span> cards)</h3>
+        <div id="aadhaarQueueList" class="aadhaar-empty">अभी कोई कार्ड नहीं जुड़ा है।</div>
+        <div class="aadhaar-buttons">
+          <button class="aadhaar-btn primary" id="aadhaarGenerate" disabled>🖨️ Generate &amp; Print</button>
+          <button class="aadhaar-btn print" id="aadhaarPrint" disabled>Print</button>
+          <button class="aadhaar-btn clear" id="aadhaarClear" disabled>🗑️ Clear All</button>
+        </div>
+      </div>
+      <div class="aadhaar-info">Print layout: A4 par har Front/Back side 95×65 mm (width×height), cut border ke saath. Ek page par 4 pairs; extra next page par. Print at 100% / Actual Size.</div>
+    </div>
+
+    <div class="aadhaar-modal" id="aadhaarCropModal">
+      <div class="aadhaar-modal-box">
+        <h3 style="margin-top:0">Re-Crop Aadhaar Card</h3>
+        <div class="aadhaar-crop-options">
+          <label for="aadhaarCropRatio"><b>Crop Mode:</b></label>
+          <select id="aadhaarCropRatio">
+            <option value="free">Free Crop</option>
+            <option value="card">Aadhaar 3:2</option>
+            <option value="square">Square 1:1</option>
+          </select>
+        </div>
+        <div class="aadhaar-crop-stage"><img id="aadhaarCropImage" alt="Aadhaar crop preview"></div>
+        <div class="aadhaar-buttons" style="justify-content:flex-end">
+          <button class="aadhaar-btn clear" id="aadhaarCropCancel">Cancel</button>
+          <button class="aadhaar-btn primary" id="aadhaarCropApply">Apply Crop</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  function aadhaarUploadCard(side, label) {
+    return `
+      <div class="aadhaar-card">
+        <div class="aadhaar-card-head"><span>${label}</span><span id="aadhaar${side}Status" style="font-size:12px;color:#64748b;font-weight:500">Not added</span></div>
+        <input type="file" id="aadhaar${side}File" accept="image/*,application/pdf,.pdf">
+        <div class="aadhaar-preview" id="aadhaar${side}Preview"><span class="aadhaar-preview-empty">No preview</span></div>
+        <div class="aadhaar-actions">
+          <button class="aadhaar-mini" id="aadhaar${side}Recrop" disabled>✂️ Re-Crop</button>
+          <button class="aadhaar-mini danger" id="aadhaar${side}Clear" disabled>× Clear</button>
+        </div>
+      </div>`;
+  }
+
+  function cropToCard(source) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => {
+        const canvas = document.createElement('canvas');
+        const targetRatio = 3 / 2;
+        const sourceRatio = image.width / image.height;
+        let sx = 0, sy = 0, sw = image.width, sh = image.height;
+        if (sourceRatio > targetRatio) {
+          sw = image.height * targetRatio;
+          sx = (image.width - sw) / 2;
+        } else {
+          sh = image.width / targetRatio;
+          sy = (image.height - sh) / 2;
+        }
+        canvas.width = 900;
+        canvas.height = 600;
+        canvas.getContext('2d').drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
+      };
+      image.onerror = reject;
+      image.src = source;
+    });
+  }
+
+  function setAadhaarSide(side, dataUrl) {
+    if (side === 'front') aadhaarFront = dataUrl;
+    else aadhaarBack = dataUrl;
+    document.getElementById(`aadhaar${side}Preview`).innerHTML = `<img src="${dataUrl}" alt="${side} Aadhaar side">`;
+    document.getElementById(`aadhaar${side}Status`).textContent = 'Added';
+    document.getElementById(`aadhaar${side}Status`).style.color = '#16a34a';
+    document.getElementById(`aadhaar${side}Recrop`).disabled = false;
+    document.getElementById(`aadhaar${side}Clear`).disabled = false;
+    document.getElementById('aadhaarAdd').disabled = !(aadhaarFront && aadhaarBack);
+  }
+
+  function clearAadhaarSide(side) {
+    if (side === 'front') aadhaarFront = null;
+    else aadhaarBack = null;
+    document.getElementById(`aadhaar${side}File`).value = '';
+    document.getElementById(`aadhaar${side}Preview`).innerHTML = '<span class="aadhaar-preview-empty">No preview</span>';
+    document.getElementById(`aadhaar${side}Status`).textContent = 'Not added';
+    document.getElementById(`aadhaar${side}Status`).style.color = '#64748b';
+    document.getElementById(`aadhaar${side}Recrop`).disabled = true;
+    document.getElementById(`aadhaar${side}Clear`).disabled = true;
+    document.getElementById('aadhaarAdd').disabled = true;
+  }
+
+  function openAadhaarCrop(side) {
+    const source = side === 'front' ? aadhaarFront : aadhaarBack;
+    if (!source) return;
+    cropSide = side;
+    const modal = document.getElementById('aadhaarCropModal');
+    const image = document.getElementById('aadhaarCropImage');
+    document.getElementById('aadhaarCropRatio').value = 'free';
+    modal.classList.add('open');
+    image.onload = () => {
+      if (cropper) cropper.destroy();
+      cropper = new Cropper(image, { aspectRatio: NaN, viewMode: 1, autoCropArea: 0.9, background: false, dragMode: 'crop' });
+    };
+    image.src = source;
+  }
+
+  document.getElementById('aadhaarCropRatio').addEventListener('change', (event) => {
+    if (!cropper) return;
+    const ratios = { free: NaN, card: 3 / 2, square: 1 };
+    cropper.setAspectRatio(ratios[event.target.value]);
+  });
+
+  async function loadAadhaarPdf(file, statusSide) {
+    const status = document.getElementById(`aadhaar${statusSide}Status`);
+    status.textContent = 'PDF पढ़ रहे हैं...';
+    status.style.color = '#2563eb';
+
+    if (typeof pdfjsLib === 'undefined') {
+      status.textContent = 'PDF reader load नहीं हुआ';
+      status.style.color = '#dc2626';
+      throw new Error('PDF.js unavailable');
+    }
+
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+    let passwordCancelled = false;
+
+    loadingTask.onPassword = (updatePassword, reason) => {
+      const message = reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD
+        ? 'गलत password है। Aadhaar PDF का सही password दोबारा enter करें:'
+        : 'यह Aadhaar PDF password protected है। Password enter करें:';
+      const password = window.prompt(message);
+
+      if (password === null) {
+        passwordCancelled = true;
+        loadingTask.destroy();
+        return;
+      }
+
+      updatePassword(password);
+    };
+
+    let pdf;
+    try {
+      pdf = await loadingTask.promise;
+    } catch (error) {
+      if (passwordCancelled) {
+        status.textContent = 'Password cancel';
+        status.style.color = '#dc2626';
+        throw new Error('PDF password cancelled');
+      }
+      throw error;
+    }
+
+    if (pdf.numPages < 1) throw new Error('Empty PDF');
+
+    async function renderPdfPage(pageNumber) {
+      const page = await pdf.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 2 });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      return canvas;
+    }
+
+    let pageImage;
+
+    if (pdf.numPages === 1) {
+      const canvas = await renderPdfPage(1);
+      pageImage = canvas.toDataURL('image/jpeg', 0.92);
+      status.textContent = '✅ PDF का पूरा page load हुआ।';
+    } else {
+      const pageNumber = statusSide === 'back' ? 2 : 1;
+      const canvas = await renderPdfPage(pageNumber);
+      pageImage = canvas.toDataURL('image/jpeg', 0.92);
+      status.textContent = statusSide === 'back'
+        ? '✅ PDF के Page 2 से Back side load हुई।'
+        : '✅ PDF के Page 1 से Front side load हुई।';
+    }
+
+    setAadhaarSide(statusSide, pageImage);
+    status.style.color = '#16a34a';
+  }
+
+  for (const side of ['front', 'back']) {
+    document.getElementById(`aadhaar${side}File`).addEventListener('change', async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      if (isPdf) {
+        try {
+          await loadAadhaarPdf(file, side);
+        } catch (error) {
+          if (error.message !== 'PDF password cancelled') {
+            document.getElementById(`aadhaar${side}Status`).textContent = 'PDF load नहीं हुई';
+            document.getElementById(`aadhaar${side}Status`).style.color = '#dc2626';
+          }
+        }
+        return;
+      }
+
+      if (!file.type.startsWith('image/')) {
+        alert('कृपया image या PDF file चुनें।');
+        event.target.value = '';
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          setAadhaarSide(side, await cropToCard(reader.result));
+        } catch (error) {
+          alert('Image load नहीं हो सकी।');
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+    document.getElementById(`aadhaar${side}Clear`).addEventListener('click', () => clearAadhaarSide(side));
+    document.getElementById(`aadhaar${side}Recrop`).addEventListener('click', () => openAadhaarCrop(side));
+  }
+
+  document.getElementById('aadhaarCropCancel').addEventListener('click', () => {
+    if (cropper) cropper.destroy();
+    cropper = null;
+    document.getElementById('aadhaarCropModal').classList.remove('open');
+  });
+  document.getElementById('aadhaarCropApply').addEventListener('click', () => {
+    if (!cropper) return;
+    const canvas = cropper.getCroppedCanvas({ imageSmoothingQuality: 'high' });
+    if (!canvas) return;
+    setAadhaarSide(cropSide, canvas.toDataURL('image/jpeg', 0.92));
+    cropper.destroy();
+    cropper = null;
+    document.getElementById('aadhaarCropModal').classList.remove('open');
+  });
+
+  function renderAadhaarQueue() {
+    const list = document.getElementById('aadhaarQueueList');
+    document.getElementById('aadhaarCount').textContent = aadhaarQueue.length;
+    const hasQueue = aadhaarQueue.length > 0;
+    document.getElementById('aadhaarGenerate').disabled = !hasQueue;
+    document.getElementById('aadhaarPrint').disabled = !hasQueue;
+    document.getElementById('aadhaarClear').disabled = !hasQueue;
+    if (!hasQueue) {
+      list.className = 'aadhaar-empty';
+      list.innerHTML = 'अभी कोई कार्ड नहीं जुड़ा है।';
+      return;
+    }
+    list.className = 'aadhaar-queue-list';
+    list.innerHTML = aadhaarQueue.map((item, index) => `
+      <div class="aadhaar-queue-item">
+        <div class="aadhaar-queue-title">Card #${index + 1}</div>
+        <button class="aadhaar-remove" title="Remove" data-aadhaar-index="${index}">×</button>
+        <div class="aadhaar-queue-sides">
+          <div class="aadhaar-queue-side"><img class="aadhaar-thumb" src="${item.front}" alt="Aadhaar front ${index + 1}">FRONT</div>
+          <div class="aadhaar-queue-side"><img class="aadhaar-thumb" src="${item.back}" alt="Aadhaar back ${index + 1}">BACK</div>
+        </div>
+      </div>`).join('');
+    list.querySelectorAll('[data-aadhaar-index]').forEach(button => {
+      button.addEventListener('click', () => {
+        aadhaarQueue.splice(Number(button.dataset.aadhaarIndex), 1);
+        renderAadhaarQueue();
+      });
+    });
+  }
+
+  document.getElementById('aadhaarAdd').addEventListener('click', () => {
+    if (!aadhaarFront || !aadhaarBack) return;
+    aadhaarQueue.push({ front: aadhaarFront, back: aadhaarBack });
+    clearAadhaarSide('front');
+    clearAadhaarSide('back');
+    renderAadhaarQueue();
+  });
+
+  document.getElementById('aadhaarClear').addEventListener('click', () => {
+    aadhaarQueue = [];
+    renderAadhaarQueue();
+  });
+
+  function openAadhaarPrintWindow() {
+    if (!aadhaarQueue.length) return null;
+    const sheets = [];
+    for (let start = 0; start < aadhaarQueue.length; start += 4) {
+      const cards = aadhaarQueue.slice(start, start + 4).map((item, index) => {
+        const cardNumber = start + index + 1;
+        return `
+          <div class="card-set">
+            <div class="card-side"><img src="${item.front}" alt="Front ${cardNumber}"></div>
+            <div class="card-side"><img src="${item.back}" alt="Back ${cardNumber}"></div>
+          </div>`;
+      }).join('');
+      sheets.push(`<div class="sheet">${cards}</div>`);
+    }
+    const printWindow = window.open('', '_blank', 'width=900,height=700');
+    if (!printWindow) {
+      alert('Print window blocked है। Browser में pop-up allow करें।');
+      return null;
+    }
+    printWindow.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Aadhaar Print</title>
+      <style>
+        @page { size:A4 portrait; margin:8mm; }
+        * { box-sizing:border-box; }
+        body { margin:0; font-family:Arial,sans-serif; }
+        .sheet {
+          width:194mm;
+          min-height:281mm;
+          display:grid;
+          grid-template-rows:repeat(4,65mm);
+          align-content:center;
+          justify-items:center;
+          row-gap:2.5mm;
+          break-inside:avoid;
+        }
+        .sheet:not(:last-child) { break-after:page; page-break-after:always; }
+        .card-set {
+          width:193mm;
+          height:65mm;
+          display:grid;
+          grid-template-columns:95mm 95mm;
+          column-gap:3mm;
+          align-items:center;
+          break-inside:avoid;
+        }
+        .card-side {
+          width:95mm;
+          height:65mm;
+          display:flex;
+          align-items:center;
+          justify-content:center;
+          border:0.3mm solid #111;
+          background:#fff;
+          overflow:hidden;
+        }
+        .card-side img {
+          width:100%;
+          height:100%;
+          object-fit:contain;
+          object-position:center center;
+          display:block;
+        }
+      </style></head><body>${sheets.join('')}</body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    return printWindow;
+  }
+
+  document.getElementById('aadhaarGenerate').addEventListener('click', () => {
+    processAction(() => {
+      const printWindow = openAadhaarPrintWindow();
+      if (printWindow) setTimeout(() => printWindow.print(), 300);
+    });
+  });
+  document.getElementById('aadhaarPrint').addEventListener('click', () => {
+    processAction(() => openAadhaarPrintWindow());
+  });
+}
+
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "csc-print-request") { processAction(() => { document.getElementById("aadhaarFrame").contentWindow.postMessage({ type: "csc-do-print" }, "*"); }); }
+});
+
+updateStatusUI(); renderPricing();
+</script>
+
+<footer style="text-align: center; padding: 20px; color: #64748b; font-size: 14px; border-top: 1px solid #e2e8f0; margin-top: 40px;">
+    <p>© 2026 AFD hub. All rights reserved.</p>
+</footer>
+</body>
+</html>

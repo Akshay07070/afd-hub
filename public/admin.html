@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Dashboard</title>
+<style>
+  :root { --brand:#2563eb; --bg:#f8fafc; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; }
+  * { box-sizing:border-box; }
+  body { font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); margin:0; padding:20px; }
+  .container { max-width:1000px; margin:0 auto; }
+  header { display:flex; justify-content:space-between; align-items:center; background:#fff; padding:20px; border-radius:12px; box-shadow:0 4px 10px rgba(0,0,0,0.05); margin-bottom:20px; }
+  header h1 { margin:0; font-size:22px; color:var(--brand); }
+  .card { background:#fff; padding:20px; border-radius:12px; box-shadow:0 4px 10px rgba(0,0,0,0.05); margin-bottom:20px; }
+  table { width:100%; border-collapse:collapse; margin-top:15px; }
+  th, td { padding:12px; text-align:left; border-bottom:1px solid var(--line); font-size:14px; }
+  th { background:#f1f5f9; color:#475569; }
+  .badge { padding:4px 8px; border-radius:6px; font-size:12px; font-weight:bold; }
+  .badge.premium { background:#dcfce7; color:#166534; }
+  .badge.free { background:#fee2e2; color:#991b1b; }
+  button.approve { background:#22c55e; color:#fff; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-weight:bold; }
+  input, button { padding:10px; border-radius:8px; border:1px solid var(--line); font-size:14px; }
+  button { background:var(--brand); color:#fff; border:none; cursor:pointer; font-weight:bold; }
+  .hidden { display:none !important; }
+  .login-box { max-width:400px; margin:100px auto; text-align:center; }
+  .login-box input { width:100%; margin-bottom:10px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div id="loginScreen" class="card login-box">
+    <h2>👑 Owner Login</h2>
+    <input type="password" id="adminPass" placeholder="Enter Password" onkeypress="if(event.key==='Enter') login()">
+    <button onclick="login()" style="width:100%;">Login</button>
+  </div>
+
+  <div id="dashboard" class="hidden">
+    <header>
+      <h1>📊 Admin Dashboard</h1>
+      <button onclick="logout()" style="background:#ef4444;">Logout</button>
+    </header>
+    
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2>⏳ Pending UTR Verification</h2>
+        <button onclick="loadPendingUTRs()" style="padding:8px 12px;font-size:12px;">🔄 Refresh</button>
+      </div>
+      <table>
+        <thead><tr><th>Mobile</th><th>Amount</th><th>UTR No.</th><th>Action</th></tr></thead>
+        <tbody id="utrTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2>👥 All Users</h2>
+        <button onclick="loadUsers()" style="padding:8px 12px;font-size:12px;">🔄 Refresh</button>
+      </div>
+      <table>
+        <thead><tr><th>Name</th><th>Mobile</th><th>Status</th><th>Expiry</th><th>Testing access</th><th>Password</th></tr></thead>
+        <tbody id="userTable"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script>
+  function escapeHTML(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
+  }
+
+  async function safeFetch(url) {
+    const res = await fetch(url);
+    const text = await res.text();
+    try { return { ok: res.ok, data: JSON.parse(text) }; }
+    catch (e) { throw new Error("सर्वर गलत डेटा भेज रहा है। क्या आपने 'node server.js' रीस्टार्ट किया है?"); }
+  }
+
+  async function login() {
+    const pass = document.getElementById("adminPass").value;
+    if (!pass) return alert("पासवर्ड डालें");
+    
+    try {
+      const res = await fetch('/api/owner/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pass })
+      });
+      const text = await res.text();
+      let result;
+      try {
+        result = JSON.parse(text);
+      } catch (error) {
+        throw new Error("Server ठीक से चल नहीं रहा है। पेज को हार्ड रिफ्रेश करें।");
+      }
+      if (!res.ok) throw new Error(result.error || "गलत पासवर्ड!");
+      document.getElementById("loginScreen").classList.add("hidden");
+      document.getElementById("dashboard").classList.remove("hidden");
+      loadPendingUTRs();
+      loadUsers();
+    } catch (err) { alert(err.message); }
+  }
+
+  function logout() {
+    fetch('/api/owner/logout', { method: 'POST' }).catch(() => {});
+    document.getElementById("adminPass").value = "";
+    document.getElementById("loginScreen").classList.remove("hidden");
+    document.getElementById("dashboard").classList.add("hidden");
+  }
+
+  async function loadPendingUTRs() {
+    try {
+      const result = await safeFetch('/api/owner/pending-utrs');
+      const tbody = document.getElementById("utrTable");
+      tbody.innerHTML = result.data.utrs.length === 0 ? `<tr><td colspan="4" style="text-align:center;">कोई पेंडिंग UTR नहीं है</td></tr>` : "";
+      result.data.utrs.forEach(u => {
+        tbody.innerHTML += `
+          <tr>
+            <td><b>${escapeHTML(u.phone)}</b></td>
+            <td>₹${escapeHTML(u.amount)}</td>
+            <td style="font-family:monospace; font-size:15px; font-weight:bold;">${escapeHTML(u.utr)}</td>
+            <td><button class="approve" data-request-id="${escapeHTML(u.reqId)}">✅ Approve</button></td>
+          </tr>
+        `;
+      });
+      tbody.querySelectorAll('[data-request-id]').forEach(button => {
+        button.addEventListener('click', () => approveUTR(button.dataset.requestId));
+      });
+    } catch(e) { console.error(e); }
+  }
+
+  async function approveUTR(reqId) {
+    if(!confirm("क्या आपने बैंक में पैसे चेक कर लिए हैं?")) return;
+    try {
+      const res = await fetch('/api/owner/approve-utr', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reqId })
+      });
+      const data = await res.json();
+      if (data.success) { alert("✅ UTR अप्रूव हो गया!"); loadPendingUTRs(); loadUsers(); }
+    } catch(e) { alert("एरर आया!"); }
+  }
+
+  async function loadUsers() {
+    try {
+      const result = await safeFetch('/api/owner/users');
+      const tbody = document.getElementById("userTable"); tbody.innerHTML = "";
+      if(result.data.users.length === 0) { tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;">कोई यूजर नहीं मिला</td></tr>`; return; }
+      result.data.users.forEach(u => {
+        const isPremium = u.expiry > Date.now();
+        const dateStr = isPremium ? new Date(u.expiry).toLocaleDateString('en-IN') : "-";
+        tbody.innerHTML += `
+          <tr>
+            <td><b>${escapeHTML(u.name)}</b></td>
+            <td>${escapeHTML(u.phone)}</td>
+            <td><span class="badge ${isPremium?'premium':'free'}">${isPremium?'Premium':'Free'}</span></td>
+            <td>${dateStr}</td>
+            <td><button type="button" data-grant-premium="${escapeHTML(u.phone)}">+30 दिन premium</button></td>
+            <td>
+              <input type="password" data-user-password="${escapeHTML(u.phone)}" minlength="8" maxlength="72" autocomplete="new-password" placeholder="नया पासवर्ड" aria-label="${escapeHTML(u.name)} का नया पासवर्ड">
+              <button type="button" data-reset-user="${escapeHTML(u.phone)}">रीसेट</button>
+            </td>
+          </tr>
+        `;
+      });
+      tbody.querySelectorAll('[data-reset-user]').forEach(button => {
+        button.addEventListener('click', () => resetUserPassword(button));
+      });
+      tbody.querySelectorAll('[data-grant-premium]').forEach(button => {
+        button.addEventListener('click', () => grantPremium(button));
+      });
+    } catch(e) { console.error(e); }
+  }
+
+  async function grantPremium(button) {
+    const phone = button.dataset.grantPremium;
+    if (!confirm("इस यूजर को 30 दिन का free premium दें? पहले से active premium हो तो 30 दिन उसकी expiry के बाद जुड़ेंगे।")) return;
+    try {
+      const res = await fetch('/api/owner/grant-premium', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone })
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Premium access नहीं दिया जा सका।");
+      alert(result.message);
+      await loadUsers();
+    } catch (err) { alert(err.message); }
+  }
+
+  async function resetUserPassword(button) {
+    const phone = button.dataset.resetUser;
+    const input = button.closest('tr').querySelector('[data-user-password]');
+    const password = input.value;
+    if (password.length < 8 || password.length > 72) return alert("नया पासवर्ड 8 से 72 अक्षरों का होना चाहिए।");
+    if (!confirm("क्या इस यूजर का पासवर्ड बदलना चाहते हैं?")) return;
+    try {
+      const res = await fetch('/api/owner/reset-user-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, password })
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "पासवर्ड रीसेट नहीं हो सका।");
+      input.value = "";
+      alert(result.message);
+    } catch (err) { alert(err.message); }
+  }
+</script>
+</body>
+</html>
