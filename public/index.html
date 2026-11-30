@@ -222,11 +222,6 @@
   </div>
 </div>
 
-<!-- 4. AADHAAR TOOL HTML -->
-<textarea id="aadhaarSrcdoc" hidden>
-<!-- आधार कार्ड वाला कोड यहाँ पेस्ट रहेगा (जो आपके पास पहले से है) -->
-</textarea>
-
 <script>
 let currentService = null;
 let currentPhone = localStorage.getItem('csc_phone') || null;
@@ -247,7 +242,7 @@ const SERVICES = {
   mergePdf:      { name: "Merge PDF", icon: "🔗", price: 20 },
   splitPdf:      { name: "Split PDF", icon: "📑", price: 20 },
   compressPdf:   { name: "Compress PDF", icon: "📉", price: 20 },
-  aadhaarPrint:  { name: "Aadhaar Print", icon: "🆔", price: 20 }
+  aadhaarPrint:  { name: "ID Card Print", icon: "🪪", price: 20 }
 };
 
 const PLANS = {
@@ -294,6 +289,10 @@ async function register() {
   if(password.length < 8) return alert("पासवर्ड कम से कम 8 अक्षरों का होना चाहिए");
   try {
     const res = await fetch('/api/register', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ phone, name, password }) });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({ error: 'रजिस्ट्रेशन नहीं हो पाया।' }));
+      return alert(data.error || 'रजिस्ट्रेशन नहीं हो पाया।');
+    }
     const data = await res.json();
     if(data.success) { alert("✅ रजिस्ट्रेशन सफल!"); document.getElementById('loginPhone').value = phone; switchTab('login'); } else { alert(data.error); }
   } catch(e) { alert("सर्वर से कनेक्ट नहीं हो पा रहा है।"); }
@@ -306,6 +305,10 @@ async function login() {
   if(!password) return alert("पासवर्ड डालें");
   try {
     const res = await fetch('/api/login', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ phone, password }) });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({ error: 'लॉगिन नहीं हो पाया।' }));
+      return alert(data.error || 'लॉगिन नहीं हो पाया।');
+    }
     const data = await res.json();
     if(data.success) {
       currentPhone = phone; currentName = data.user.name; currentExpiry = data.user.expiry;
@@ -634,21 +637,161 @@ function renderPdfToJpgTool(body) {
 }
 
 function renderMirrorImageTool(body) {
-  body.innerHTML = `<h4>Upload Image</h4><input type="file" id="mirrorFile" accept="image/*"><div id="mirrorFields" class="hidden" style="margin-top:16px"><div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:15px;"><button class="btn-process" style="margin-top:0; background:#4b5563;" onclick="toggleMirror('h')">↔️ Flip Horizontal</button><button class="btn-process" style="margin-top:0; background:#4b5563;" onclick="toggleMirror('v')">↕️ Flip Vertical</button></div><canvas id="mirrorCanvas" style="max-width:100%; max-height:400px; border-radius:10px; display:block; margin:0 auto 15px auto; border:1px solid #ccc;"></canvas><button class="btn-process" id="mirrorApply">📥 Download Mirrored Image</button></div>`;
-  let originalImg = null; let flipH = false, flipV = false;
-  document.getElementById("mirrorFile").addEventListener("change", (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    const r = new FileReader(); r.onload = (ev) => { originalImg = new Image(); originalImg.onload = () => { document.getElementById("mirrorFields").classList.remove("hidden"); flipH = false; flipV = false; drawMirror(); }; originalImg.src = ev.target.result; }; r.readAsDataURL(f);
+  body.innerHTML = `
+    <h4>Upload Image या PDF</h4>
+    <input type="file" id="mirrorFile" accept="image/*,application/pdf,.pdf">
+    <div id="mirrorFields" class="hidden" style="margin-top:16px">
+      <div id="mirrorPdfPages" class="hidden" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px"></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:15px">
+        <button class="btn-process" style="margin-top:0; background:#4b5563" onclick="toggleMirror('h')">↔️ Flip Horizontal</button>
+        <button class="btn-process" style="margin-top:0; background:#4b5563" onclick="toggleMirror('v')">↕️ Flip Vertical</button>
+      </div>
+      <canvas id="mirrorCanvas" style="max-width:100%; max-height:400px; border-radius:10px; display:block; margin:0 auto 15px auto; border:1px solid #ccc"></canvas>
+      <button class="btn-process" id="mirrorApply">📥 Download Mirrored File</button>
+    </div>`;
+
+  let originalImg = null;
+  let pdfPages = [];
+  let activePdfPage = 0;
+  let isPdf = false;
+  let flipH = false;
+  let flipV = false;
+
+  document.getElementById("mirrorFile").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    pdfPages = [];
+    activePdfPage = 0;
+    originalImg = null;
+    flipH = false;
+    flipV = false;
+    isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+    if (isPdf) {
+      try {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+        loadingTask.onPassword = (updatePassword, reason) => {
+          const message = reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD
+            ? 'गलत PDF password! फिर से enter करें:'
+            : 'Password protected PDF का password enter करें:';
+          const password = window.prompt(message);
+          if (password !== null) updatePassword(password);
+          else loadingTask.destroy();
+        };
+        const pdf = await loadingTask.promise;
+
+        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+          const page = await pdf.getPage(pageNumber);
+          const viewport = page.getViewport({ scale: 1.5 });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          pdfPages.push(canvas);
+        }
+
+        document.getElementById("mirrorFields").classList.remove("hidden");
+        const pageList = document.getElementById("mirrorPdfPages");
+        pageList.classList.remove("hidden");
+        pageList.innerHTML = pdfPages.map((_, index) =>
+          `<button type="button" class="aadhaar-mini" data-mirror-page="${index}">Page ${index + 1}</button>`
+        ).join('');
+        pageList.querySelectorAll('[data-mirror-page]').forEach(button => {
+          button.addEventListener('click', () => {
+            activePdfPage = Number(button.dataset.mirrorPage);
+            drawMirror();
+          });
+        });
+        drawMirror();
+      } catch (error) {
+        alert('Password/ PDF load नहीं हो पाया।');
+      }
+      return;
+    }
+
+    if (!file.type.startsWith('image/')) {
+      alert('कृपया Image या PDF file चुनें।');
+      e.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      originalImg = new Image();
+      originalImg.onload = () => {
+        document.getElementById("mirrorFields").classList.remove("hidden");
+        document.getElementById("mirrorPdfPages").classList.add("hidden");
+        drawMirror();
+      };
+      originalImg.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
   });
-  window.toggleMirror = (type) => { if (type === 'h') flipH = !flipH; if (type === 'v') flipV = !flipV; drawMirror(); };
+
+  window.toggleMirror = (type) => {
+    if (type === 'h') flipH = !flipH;
+    if (type === 'v') flipV = !flipV;
+    drawMirror();
+  };
+
   function drawMirror() {
-    if (!originalImg) return; const canvas = document.getElementById("mirrorCanvas"); const ctx = canvas.getContext("2d");
-    canvas.width = originalImg.width; canvas.height = originalImg.height;
-    ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.save();
+    const source = isPdf ? pdfPages[activePdfPage] : originalImg;
+    if (!source) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = source.width;
+    canvas.height = source.height;
+    const ctx = canvas.getContext('2d');
     ctx.translate(flipH ? canvas.width : 0, flipV ? canvas.height : 0);
-    ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1); ctx.drawImage(originalImg, 0, 0); ctx.restore();
+    ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+    ctx.drawImage(source, 0, 0);
+
+    const preview = document.getElementById("mirrorCanvas");
+    preview.width = canvas.width;
+    preview.height = canvas.height;
+    preview.getContext('2d').drawImage(canvas, 0, 0);
   }
-  document.getElementById("mirrorApply").addEventListener("click", () => { const canvas = document.getElementById("mirrorCanvas"); canvas.toBlob((blob) => triggerDownload(blob, "mirrored.jpg"), "image/jpeg", 0.9); });
+
+  async function getMirroredCanvas(sourceCanvas) {
+    const canvas = document.createElement('canvas');
+    canvas.width = sourceCanvas.width;
+    canvas.height = sourceCanvas.height;
+    const ctx = canvas.getContext('2d');
+    ctx.translate(flipH ? canvas.width : 0, flipV ? canvas.height : 0);
+    ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+    ctx.drawImage(sourceCanvas, 0, 0);
+    return canvas;
+  }
+
+  document.getElementById("mirrorApply").addEventListener("click", async () => {
+    if (isPdf) {
+      if (!pdfPages.length) return;
+      try {
+        const { PDFDocument } = PDFLib;
+        const output = await PDFDocument.create();
+        for (const pageCanvas of pdfPages) {
+          const mirrored = await getMirroredCanvas(pageCanvas);
+          const jpgBlob = await new Promise(resolve =>
+            mirrored.toBlob(resolve, 'image/jpeg', 0.92)
+          );
+          const jpgBytes = await jpgBlob.arrayBuffer();
+          const jpg = await output.embedJpg(jpgBytes);
+          const page = output.addPage([mirrored.width, mirrored.height]);
+          page.drawImage(jpg, { x: 0, y: 0, width: mirrored.width, height: mirrored.height });
+        }
+        triggerDownload(new Blob([await output.save()], { type: 'application/pdf' }), 'mirrored.pdf');
+      } catch (error) {
+        alert('Mirrored PDF create नहीं हो पाया।');
+      }
+      return;
+    }
+
+    if (!originalImg) return;
+    const canvas = document.getElementById("mirrorCanvas");
+    canvas.toBlob((blob) => triggerDownload(blob, "mirrored.jpg"), "image/jpeg", 0.9);
+  });
 }
 
 function renderImgToPdfTool(body) {
@@ -817,7 +960,7 @@ function renderAadhaarTool(body) {
         ${aadhaarUploadCard('back', 'Back Side')}
       </div>
       <button class="aadhaar-add" id="aadhaarAdd" disabled>➕ Add Card to Queue</button>
-      <div class="aadhaar-info">Front और Back के लिए image या PDF upload करें। PDF के पहले 2 pages दोनों sides में लगेंगे। Password लगी PDF पर password enter करें। Re-Crop se free crop, Aadhaar 3:2, ya square 1:1 choose करें।</div>
+      <div class="aadhaar-info">Front और Back के लिए image या PDF upload करें। PDF के पहले 2 pages दोनों sides में लगेंगे। Password लगी PDF पर password enter करें। Re-Crop se free crop, Aadhaar 3:2, ya square 1:1 choose करें। यह tool किसी सरकारी service या UIDAI का official service नहीं है; केवल authorized document processing करें।</div>
       <div class="aadhaar-queue">
         <h3>📋 Queue (<span id="aadhaarCount">0</span> cards)</h3>
         <div id="aadhaarQueueList" class="aadhaar-empty">अभी कोई कार्ड नहीं जुड़ा है।</div>
@@ -1187,7 +1330,8 @@ updateStatusUI(); renderPricing();
 </script>
 
 <footer style="text-align: center; padding: 20px; color: #64748b; font-size: 14px; border-top: 1px solid #e2e8f0; margin-top: 40px;">
-    <p>© 2026 AFD hub. All rights reserved.</p>
+    <p>© 2026 AFD hub. Original interface; no affiliation with UIDAI or any government department.</p>
+    <p>Users are responsible for uploaded documents and must only use documents they are authorized to process.</p>
 </footer>
 </body>
 </html>

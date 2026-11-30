@@ -8,6 +8,13 @@ const crypto = require('crypto');
 const app = express();
 app.use(cors({ origin: false }));
 app.use(express.json());
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
 app.use(express.static('public'));
 
 if (!fs.existsSync('uploads')) { fs.mkdirSync('uploads'); }
@@ -59,7 +66,9 @@ function parseCookies(req) {
 }
 
 function setSessionCookie(res, name, token, maxAge) {
-  res.setHeader('Set-Cookie', `${name}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}`);
+  const secure = process.env.COOKIE_SECURE === 'true' || process.env.NODE_ENV === 'production';
+  const securePart = secure ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${name}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${securePart}`);
 }
 
 function isValidPhone(phone) {
@@ -83,8 +92,8 @@ function requireAdmin(req, res) {
   }
   return true;
 }
-const MERCHANT_UPI_ID = "paytm.s16c86i@pty"; // आपकी UPI ID
-const MERCHANT_NAME = "AFD hub"; 
+const MERCHANT_UPI_ID = process.env.MERCHANT_UPI_ID || "";
+const MERCHANT_NAME = process.env.MERCHANT_NAME || "AFD hub";
 // 1. Registration & Login
 app.post('/api/register', (req, res) => {
   const { phone: rawPhone, name: rawName, password } = req.body;
@@ -271,6 +280,9 @@ app.post('/api/merge-pdf', upload.array('pdfs'), async (req, res) => {
     if (!user) return;
     if (user.expiry <= Date.now()) return res.status(403).json({ error: 'Premium access required' });
     if (!req.files || req.files.length < 2 || req.files.length > 20) {
+      for (const file of req.files || []) {
+        if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+      }
       return res.status(400).json({ error: '2 to 20 PDF files are required' });
     }
     const mergedPdf = await PDFDocument.create();
@@ -286,8 +298,30 @@ app.post('/api/merge-pdf', upload.array('pdfs'), async (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename=merged.pdf');
     res.send(Buffer.from(mergedPdfBytes));
   } catch (error) {
+    for (const file of req.files || []) {
+      if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+    }
     res.status(500).json({ error: "PDF merge failed" });
   }
 });
 
-app.listen(3000, () => console.log('🚀 Server running on port 3000'));
+app.use((error, req, res, next) => {
+  if (error instanceof SyntaxError && 'body' in error) {
+    return res.status(400).json({ error: 'Invalid JSON request body' });
+  }
+  if (error?.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).json({ error: 'PDF file is too large' });
+  }
+  if (error?.code === 'LIMIT_UNEXPECTED_FILE') {
+    return res.status(400).json({ error: 'Unexpected upload field' });
+  }
+  console.error(error);
+  return res.status(500).json({ error: 'Server error' });
+});
+
+const PORT = Number(process.env.PORT) || 3000;
+if (require.main === module) {
+  app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+}
+
+module.exports = app;
