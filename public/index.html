@@ -567,6 +567,8 @@ function renderQrScanPrintTool(body) {
           <button type="button" class="btn-process" id="qrColorPrintButton" disabled>Color print · ₹10</button>
           <button type="button" class="btn-process" id="qrWhatsAppPrintButton" disabled>WhatsApp print · ₹5</button>
         </div>
+        <p id="qrPrinterStatus" class="qr-scan-status" role="status">Checking shop printer...</p>
+        <p id="qrColorPrintStatus" class="qr-scan-status" role="status"></p>
         <p id="qrShareStatus" class="qr-scan-status" role="status"></p>
       </section>
     </div>
@@ -576,11 +578,19 @@ function renderQrScanPrintTool(body) {
   const result = document.getElementById('qrPrintableText');
   const colorPrintButton = document.getElementById('qrColorPrintButton');
   const whatsAppPrintButton = document.getElementById('qrWhatsAppPrintButton');
+  const printerStatus = document.getElementById('qrPrinterStatus');
+  const colorPrintStatus = document.getElementById('qrColorPrintStatus');
   const startButton = document.getElementById('qrStartCamera');
   const stopButton = document.getElementById('qrStopCamera');
   let scanner = null;
   let cameraRunning = false;
   let scanHandled = false;
+  let printBridgeOnline = false;
+  let printJobPending = false;
+
+  function updateColorPrintButton() {
+    colorPrintButton.disabled = !scanHandled || !printBridgeOnline || printJobPending;
+  }
 
   function getScanner() {
     if (!window.Html5Qrcode) throw new Error('QR scanner load nahi hua. Page refresh karke phir try karein.');
@@ -591,9 +601,25 @@ function renderQrScanPrintTool(body) {
   function showScanResult(decodedText) {
     scanHandled = true;
     result.textContent = decodedText;
-    colorPrintButton.disabled = false;
+    updateColorPrintButton();
     whatsAppPrintButton.disabled = false;
     status.textContent = 'QR read ho gaya. Print preview check karein.';
+  }
+
+  async function updatePrintBridgeStatus() {
+    try {
+      const response = await fetch('/api/print-bridge/status');
+      if (!response.ok) throw new Error('Printer status unavailable');
+      const data = await response.json();
+      printBridgeOnline = data.online === true;
+      printerStatus.textContent = printBridgeOnline
+        ? 'Shop printer online hai.'
+        : 'Shop printer offline hai. Auto-print ke liye shop PC print agent online hona chahiye.';
+    } catch (error) {
+      printBridgeOnline = false;
+      printerStatus.textContent = 'Shop printer status check nahi ho paya. Login aur connection check karein.';
+    }
+    updateColorPrintButton();
   }
 
   async function stopCamera() {
@@ -604,7 +630,12 @@ function renderQrScanPrintTool(body) {
     stopButton.disabled = true;
   }
 
-  activeQrScannerStop = () => { stopCamera().catch(() => {}); };
+  const printerStatusInterval = setInterval(updatePrintBridgeStatus, 10000);
+  activeQrScannerStop = () => {
+    clearInterval(printerStatusInterval);
+    stopCamera().catch(() => {});
+  };
+  updatePrintBridgeStatus();
 
   startButton.addEventListener('click', async () => {
     if (cameraRunning) return;
@@ -657,18 +688,51 @@ function renderQrScanPrintTool(body) {
     }
   });
 
-  function printQrResult() {
-    document.body.classList.add('printing-qr-result');
-    window.addEventListener('afterprint', () => document.body.classList.remove('printing-qr-result'), { once: true });
-    window.print();
+  async function sendQrPrintJob() {
+    if (!scanHandled || !printBridgeOnline || printJobPending) return;
+    printJobPending = true;
+    colorPrintStatus.textContent = 'Print job shop printer ko bhej raha hai...';
+    updateColorPrintButton();
+    try {
+      const response = await fetch('/api/qr-print-jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: result.textContent })
+      });
+      const created = await response.json();
+      if (!response.ok) throw new Error(created.error || 'Print request bheji nahi ja saki.');
+      colorPrintStatus.textContent = created.amountCharged === 0
+        ? 'Print job queue mein hai. Premium account ke liye charge nahi hua.'
+        : '₹10 wallet se deduct hua. Shop printer ka wait kar rahe hain...';
+
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        if (currentService !== 'qrScanPrint') return;
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        const statusResponse = await fetch(`/api/qr-print-jobs/${encodeURIComponent(created.jobId)}`);
+        const jobStatus = await statusResponse.json();
+        if (!statusResponse.ok) throw new Error(jobStatus.error || 'Print job status check nahi ho paya.');
+        if (jobStatus.status === 'completed') {
+          colorPrintStatus.textContent = 'Print complete. Shop printer se page nikal gaya hai.';
+          return;
+        }
+        if (jobStatus.status === 'failed') {
+          colorPrintStatus.textContent = jobStatus.refunded
+            ? `Print fail hua; ₹10 wallet mein refund kar diya. ${jobStatus.failureMessage || ''}`
+            : `Print fail hua: ${jobStatus.failureMessage || 'Printer error'}`;
+          await loadWallet();
+          return;
+        }
+      }
+      colorPrintStatus.textContent = 'Print job abhi queue mein hai. Shop printer/agent check karein.';
+    } catch (error) {
+      colorPrintStatus.textContent = error.message;
+    } finally {
+      printJobPending = false;
+      updateColorPrintButton();
+    }
   }
 
-  colorPrintButton.addEventListener('click', () => processAction(printQrResult, {
-    itemId: 'qrPrintColor',
-    name: 'QR color print',
-    amount: 10,
-    continueLabel: 'Print now'
-  }));
+  colorPrintButton.addEventListener('click', sendQrPrintJob);
 
   whatsAppPrintButton.addEventListener('click', () => processAction(() => {
     const shareUrl = `https://wa.me/?text=${encodeURIComponent(result.textContent)}`;

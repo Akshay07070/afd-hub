@@ -28,8 +28,10 @@ const upload = multer({
 
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __dirname;
 const DB_FILE = path.resolve(process.env.USER_DB_FILE || path.join(DATA_DIR, 'users.json'));
+const PRINT_QUEUE_FILE = path.resolve(process.env.PRINT_QUEUE_FILE || path.join(DATA_DIR, 'qr-print-jobs.json'));
 const LEGACY_DB_FILE = path.join(__dirname, 'users.json');
 fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
+fs.mkdirSync(path.dirname(PRINT_QUEUE_FILE), { recursive: true });
 if (process.env.DATA_DIR && DB_FILE !== LEGACY_DB_FILE && !fs.existsSync(DB_FILE) && fs.existsSync(LEGACY_DB_FILE)) {
   fs.copyFileSync(LEGACY_DB_FILE, DB_FILE);
   console.log('Migrated users.json to DATA_DIR.');
@@ -47,12 +49,26 @@ function saveDB() {
   fs.writeFileSync(DB_FILE, JSON.stringify(usersDB, null, 2));
 }
 
+let qrPrintJobs = [];
+if (fs.existsSync(PRINT_QUEUE_FILE)) {
+  try {
+    const storedJobs = JSON.parse(fs.readFileSync(PRINT_QUEUE_FILE, 'utf8'));
+    if (Array.isArray(storedJobs)) qrPrintJobs = storedJobs;
+  } catch (error) {
+    console.error('QR print queue could not be parsed. Starting with an empty queue:', error);
+  }
+}
+
+function savePrintQueue() {
+  fs.writeFileSync(PRINT_QUEUE_FILE, JSON.stringify(qrPrintJobs, null, 2));
+}
+
 function getWalletBalance(user) {
   const balance = Number(user.walletBalance || 0);
   return Number.isSafeInteger(balance) && balance >= 0 ? balance : 0;
 }
 
-function recordWalletTransaction(user, type, amount, description) {
+function recordWalletTransaction(user, type, amount, description, metadata = {}) {
   const balance = getWalletBalance(user);
   const nextBalance = type === 'credit' ? balance + amount : balance - amount;
   if (!Number.isSafeInteger(nextBalance) || nextBalance < 0) throw new Error('Insufficient wallet balance');
@@ -64,7 +80,8 @@ function recordWalletTransaction(user, type, amount, description) {
     amount,
     description,
     createdAt: Date.now(),
-    balanceAfter: nextBalance
+    balanceAfter: nextBalance,
+    ...metadata
   });
   user.walletTransactions = transactions.slice(0, 100);
   return nextBalance;
@@ -77,6 +94,8 @@ if (!ADMIN_PASSWORD) {
 }
 const sessions = new Map();
 const adminSessions = new Set();
+const QR_PRINT_BRIDGE_TOKEN = process.env.QR_PRINT_BRIDGE_TOKEN || '';
+let printBridgeLastSeen = 0;
 
 function createPasswordHash(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -125,10 +144,27 @@ function requireAdmin(req, res) {
   }
   return true;
 }
+
+function requirePrintBridge(req, res) {
+  if (!QR_PRINT_BRIDGE_TOKEN) {
+    res.status(503).json({ error: 'Shop print bridge is not configured.' });
+    return false;
+  }
+  const authorization = String(req.headers.authorization || '');
+  const match = /^Bearer\s+(.+)$/i.exec(authorization);
+  const actual = Buffer.from(match ? match[1] : '');
+  const expected = Buffer.from(QR_PRINT_BRIDGE_TOKEN);
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
+    res.status(403).json({ error: 'Print bridge access denied.' });
+    return false;
+  }
+  printBridgeLastSeen = Date.now();
+  return true;
+}
 const MERCHANT_UPI_ID = process.env.MERCHANT_UPI_ID || "";
 const MERCHANT_NAME = process.env.MERCHANT_NAME || "AFD hub";
 const WALLET_SERVICE_PRICES = {
-  qrPrintColor: 10, qrPrintWhatsApp: 5, passportPhoto12: 50, passportPhoto6: 30, cropImage: 10, resizeImage: 10,
+  qrPrintWhatsApp: 5, passportPhoto12: 50, passportPhoto6: 30, cropImage: 10, resizeImage: 10,
   compressImage: 10, mirrorImage: 10, pdfToJpg: 20, imgToPdf: 20,
   mergePdf: 20, splitPdf: 20, compressPdf: 20, aadhaarPrint: 20
 };
@@ -215,6 +251,144 @@ app.post('/api/wallet/charge', (req, res) => {
   }
   saveDB();
   res.json({ success: true, balance, expiry: user.expiry, message: 'Wallet payment successful.' });
+});
+
+app.get('/api/print-bridge/status', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  res.json({ online: Date.now() - printBridgeLastSeen < 30000 });
+});
+
+app.post('/api/qr-print-jobs', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  if (Date.now() - printBridgeLastSeen >= 30000) {
+    return res.status(503).json({ error: 'Shop printer offline hai. Printer agent online hone par dobara try karein.' });
+  }
+
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  if (!text || text.length > 5000) return res.status(400).json({ error: 'QR text empty hai ya bahut lamba hai.' });
+
+  const premiumExpiry = Number(user.expiry);
+  const amountCharged = Number.isFinite(premiumExpiry) && premiumExpiry > Date.now() ? 0 : 10;
+  if (getWalletBalance(user) < amountCharged) {
+    return res.status(400).json({ error: 'Wallet balance कम है। पहले wallet में पैसे जोड़ें।', balance: getWalletBalance(user) });
+  }
+
+  const job = {
+    id: `QR-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+    userPhone: user.phone,
+    text,
+    amountCharged,
+    status: 'queued',
+    createdAt: Date.now(),
+    attempts: 0
+  };
+  const previousBalance = user.walletBalance;
+  const previousTransactions = Array.isArray(user.walletTransactions) ? [...user.walletTransactions] : user.walletTransactions;
+
+  try {
+    if (amountCharged > 0) recordWalletTransaction(user, 'debit', amountCharged, 'QR color print', { qrPrintJobId: job.id });
+    qrPrintJobs.push(job);
+    if (amountCharged > 0) saveDB();
+    savePrintQueue();
+  } catch (error) {
+    qrPrintJobs = qrPrintJobs.filter(queuedJob => queuedJob.id !== job.id);
+    if (amountCharged > 0) {
+      user.walletBalance = previousBalance;
+      user.walletTransactions = previousTransactions;
+      try { saveDB(); } catch (rollbackError) { console.error('QR print charge rollback failed:', rollbackError); }
+    }
+    try { savePrintQueue(); } catch (rollbackError) { console.error('QR print queue rollback failed:', rollbackError); }
+    console.error('QR print job could not be queued:', error);
+    return res.status(500).json({ error: 'Print request queue nahi ho payi. Wallet charge nahi kiya gaya.' });
+  }
+
+  res.status(202).json({ success: true, jobId: job.id, status: job.status, amountCharged, balance: getWalletBalance(user) });
+});
+
+app.get('/api/qr-print-jobs/:jobId', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const job = qrPrintJobs.find(item => item.id === req.params.jobId && item.userPhone === user.phone);
+  if (!job) return res.status(404).json({ error: 'Print job nahi mila.' });
+  res.json({
+    success: true,
+    jobId: job.id,
+    status: job.status,
+    createdAt: job.createdAt,
+    completedAt: job.completedAt || null,
+    failureMessage: job.failureMessage || null,
+    refunded: Boolean(job.refunded)
+  });
+});
+
+app.get('/api/print-bridge/jobs/next', (req, res) => {
+  if (!requirePrintBridge(req, res)) return;
+  const now = Date.now();
+  const activeJob = qrPrintJobs.find(job => job.status === 'printing' && now - job.claimedAt < 5 * 60 * 1000);
+  if (activeJob) return res.status(204).end();
+
+  const job = qrPrintJobs.find(item => item.status === 'queued' || (item.status === 'printing' && now - item.claimedAt >= 5 * 60 * 1000));
+  if (!job) return res.status(204).end();
+
+  const previousState = { status: job.status, claimedAt: job.claimedAt, attempts: job.attempts };
+  job.status = 'printing';
+  job.claimedAt = now;
+  job.attempts += 1;
+  try {
+    savePrintQueue();
+  } catch (error) {
+    Object.assign(job, previousState);
+    console.error('QR print job claim failed:', error);
+    return res.status(500).json({ error: 'Print job claim nahi ho paya.' });
+  }
+  res.json({ job: { id: job.id, text: job.text, attempt: job.attempts } });
+});
+
+app.post('/api/print-bridge/jobs/:jobId/complete', (req, res) => {
+  if (!requirePrintBridge(req, res)) return;
+  const job = qrPrintJobs.find(item => item.id === req.params.jobId);
+  if (!job) return res.status(404).json({ error: 'Print job nahi mila.' });
+  if (job.status !== 'printing') return res.status(409).json({ error: 'Print job ab active state mein nahi hai.' });
+  const previousJobState = { status: job.status, failureMessage: job.failureMessage, completedAt: job.completedAt, refunded: job.refunded, text: job.text };
+
+  if (req.body?.success === true) {
+    job.status = 'completed';
+  } else {
+    const user = usersDB[job.userPhone];
+    if (!user) return res.status(404).json({ error: 'यूजर नहीं मिला।' });
+    const alreadyRefunded = (user.walletTransactions || []).some(transaction => transaction.qrPrintJobId === job.id && transaction.type === 'credit');
+    if (job.amountCharged > 0 && !alreadyRefunded) {
+      const previousBalance = user.walletBalance;
+      const previousTransactions = Array.isArray(user.walletTransactions) ? [...user.walletTransactions] : user.walletTransactions;
+      try {
+        recordWalletTransaction(user, 'credit', job.amountCharged, 'QR printer failed refund', { qrPrintJobId: job.id });
+        saveDB();
+        job.refunded = true;
+      } catch (error) {
+        user.walletBalance = previousBalance;
+        user.walletTransactions = previousTransactions;
+        console.error('QR print refund failed:', error);
+        return res.status(500).json({ error: 'Print failure refund nahi ho paya.' });
+      }
+    } else if (alreadyRefunded) {
+      job.refunded = true;
+    }
+    job.status = 'failed';
+    job.failureMessage = String(req.body?.error || 'Printer ne job complete nahi kiya.').slice(0, 240);
+  }
+
+  job.completedAt = Date.now();
+  job.text = '';
+  try {
+    savePrintQueue();
+  } catch (error) {
+    Object.assign(job, previousJobState);
+    console.error('QR print completion could not be saved:', error);
+    return res.status(500).json({ error: 'Print status save nahi ho paya.' });
+  }
+  res.json({ success: true, status: job.status, refunded: Boolean(job.refunded) });
 });
 
 // 2. UTR सबमिट करना (Duplicate Check के साथ)
