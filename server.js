@@ -127,7 +127,7 @@ function requireAdmin(req, res) {
 const MERCHANT_UPI_ID = process.env.MERCHANT_UPI_ID || "";
 const MERCHANT_NAME = process.env.MERCHANT_NAME || "AFD hub";
 const WALLET_SERVICE_PRICES = {
-  passportPhoto12: 50, passportPhoto6: 30, cropImage: 10, resizeImage: 10,
+  qrScanPrint: 20, passportPhoto12: 50, passportPhoto6: 30, cropImage: 10, resizeImage: 10,
   compressImage: 10, mirrorImage: 10, pdfToJpg: 20, imgToPdf: 20,
   mergePdf: 20, splitPdf: 20, compressPdf: 20, aadhaarPrint: 20
 };

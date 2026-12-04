@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AFD hub</title>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css">
@@ -96,6 +97,25 @@
   .wallet-credit { color:#15803d; }
   .wallet-debit { color:#b91c1c; }
   @media (max-width:640px) { .wallet-grid { grid-template-columns:1fr; } .wallet-add-row { flex-direction:column; } }
+
+  .qr-scan-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; }
+  .qr-scan-panel, .qr-result-panel { min-width:0; padding:18px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  .qr-scan-panel h3, .qr-result-panel h3 { margin:0 0 12px; }
+  #qrReader { width:100%; min-height:100px; overflow:hidden; border-radius:8px; background:#f1f5f9; }
+  #qrReader video { max-width:100%; }
+  .qr-scan-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+  .qr-scan-actions button { padding:10px 12px; border:0; border-radius:8px; background:var(--brand); color:#fff; font-weight:700; cursor:pointer; }
+  .qr-scan-status { min-height:20px; color:var(--muted); font-size:13px; }
+  .qr-print-sheet { padding:18px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .qr-print-sheet h3 { margin:0 0 6px; }
+  .qr-print-sheet p { color:var(--muted); font-size:12px; }
+  #qrPrintableText { min-height:90px; margin:12px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.5 monospace; }
+  @media (max-width:700px) { .qr-scan-grid { grid-template-columns:1fr; } }
+  @media print {
+    body.printing-qr-result * { visibility:hidden !important; }
+    body.printing-qr-result #qrPrintSheet, body.printing-qr-result #qrPrintSheet * { visibility:visible !important; }
+    body.printing-qr-result #qrPrintSheet { position:fixed; left:0; top:0; width:180mm; min-height:100mm; margin:0; padding:12mm; border:0; border-radius:0; box-shadow:none; }
+  }
 
   .tool-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
   .back-btn { background:#fff; border:1px solid #ccc; padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:bold;}
@@ -287,6 +307,7 @@ let currentWalletBalance = 0;
 let pendingWalletAction = null;
 
 const SERVICES = {
+  qrScanPrint: { name: "QR Scan & Print", icon: "🔍", price: 20 },
   passportPhoto12: { name: "12 Photos (4x6 Paper)", icon: "📸", price: 50 },
   passportPhoto6:  { name: "6 Photos (4x6 Paper)", icon: "📸", price: 30 },
   cropImage:     { name: "Crop Image", icon: "✂️", price: 10 },
@@ -446,6 +467,7 @@ function renderPricing() {
 }
 
 let currentAppView = { type: 'home' };
+let activeQrScannerStop = null;
 history.replaceState({ afdHubView: currentAppView }, '', location.href);
 window.addEventListener('popstate', event => {
   if (!event.state?.afdHubView) return;
@@ -462,6 +484,10 @@ function navigateAppView(view) {
 }
 
 function renderAppView(view) {
+  if (activeQrScannerStop && (view.type !== 'tool' || view.serviceId !== 'qrScanPrint')) {
+    activeQrScannerStop();
+    activeQrScannerStop = null;
+  }
   document.getElementById('homeView').classList.add('hidden');
   document.getElementById('pricingView').classList.add('hidden');
   document.getElementById('walletView').classList.add('hidden');
@@ -493,6 +519,7 @@ function renderAppView(view) {
     else if(currentService === 'splitPdf') renderSplitPdfTool(body);
     else if(currentService === 'compressPdf') renderCompressPdfTool(body);
     else if(currentService === 'aadhaarPrint') renderAadhaarTool(body);
+    else if(currentService === 'qrScanPrint') renderQrScanPrintTool(body);
   } else {
     currentService = null;
     setActiveNav('navHomeBtn');
@@ -505,6 +532,122 @@ function showPricing() { navigateAppView({ type: 'pricing' }); }
 function goHome() { navigateAppView({ type: 'home' }); }
 function showWallet() { navigateAppView({ type: 'wallet' }); }
 function openTool(id) { if (SERVICES[id]) navigateAppView({ type: 'tool', serviceId: id }); }
+
+function renderQrScanPrintTool(body) {
+  body.innerHTML = `
+    <div class="qr-scan-grid">
+      <section class="qr-scan-panel">
+        <h3>Scan a QR code</h3>
+        <div id="qrReader"></div>
+        <div class="qr-scan-actions">
+          <button type="button" id="qrStartCamera">Start camera</button>
+          <button type="button" id="qrStopCamera" disabled>Stop camera</button>
+        </div>
+        <label for="qrImageInput">Or upload an image containing a QR code</label>
+        <input id="qrImageInput" type="file" accept="image/*">
+        <p id="qrScanStatus" class="qr-scan-status" role="status">Allow camera access to scan, or upload a QR image.</p>
+      </section>
+      <section class="qr-result-panel">
+        <h3>Print preview</h3>
+        <article id="qrPrintSheet" class="qr-print-sheet">
+          <h3>Scanned QR content</h3>
+          <p>Text decoded from the QR code</p>
+          <pre id="qrPrintableText">No QR code scanned yet.</pre>
+        </article>
+        <button type="button" class="btn-process" id="qrPrintButton" disabled>Print scanned content</button>
+      </section>
+    </div>
+  `;
+
+  const status = document.getElementById('qrScanStatus');
+  const result = document.getElementById('qrPrintableText');
+  const printButton = document.getElementById('qrPrintButton');
+  const startButton = document.getElementById('qrStartCamera');
+  const stopButton = document.getElementById('qrStopCamera');
+  let scanner = null;
+  let cameraRunning = false;
+  let scanHandled = false;
+
+  function getScanner() {
+    if (!window.Html5Qrcode) throw new Error('QR scanner load nahi hua. Page refresh karke phir try karein.');
+    if (!scanner) scanner = new Html5Qrcode('qrReader');
+    return scanner;
+  }
+
+  function showScanResult(decodedText) {
+    scanHandled = true;
+    result.textContent = decodedText;
+    printButton.disabled = false;
+    status.textContent = 'QR read ho gaya. Print preview check karein.';
+  }
+
+  async function stopCamera() {
+    if (!scanner || !cameraRunning) return;
+    await scanner.stop();
+    cameraRunning = false;
+    startButton.disabled = false;
+    stopButton.disabled = true;
+  }
+
+  activeQrScannerStop = () => { stopCamera().catch(() => {}); };
+
+  startButton.addEventListener('click', async () => {
+    if (cameraRunning) return;
+    scanHandled = false;
+    status.textContent = 'Camera start ho raha hai...';
+    startButton.disabled = true;
+    try {
+      scanner = getScanner();
+      await scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 220, height: 220 } },
+        async decodedText => {
+          if (scanHandled) return;
+          showScanResult(decodedText);
+          await stopCamera();
+        },
+        () => {}
+      );
+      cameraRunning = true;
+      stopButton.disabled = false;
+      status.textContent = 'QR code ko camera ke frame mein rakhein.';
+    } catch (error) {
+      startButton.disabled = false;
+      status.textContent = error.message || 'Camera start nahi ho paya. Camera permission check karein.';
+    }
+  });
+
+  stopButton.addEventListener('click', async () => {
+    try {
+      await stopCamera();
+      status.textContent = 'Camera band hai.';
+    } catch (error) {
+      status.textContent = 'Camera band nahi ho paya. Page close karke camera rok sakte hain.';
+    }
+  });
+
+  document.getElementById('qrImageInput').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      await stopCamera();
+      scanHandled = false;
+      status.textContent = 'Image scan ho rahi hai...';
+      const decodedText = await getScanner().scanFile(file, true);
+      showScanResult(decodedText);
+    } catch (error) {
+      status.textContent = 'Is image mein QR code nahi mila. Clear image try karein.';
+    } finally {
+      event.target.value = '';
+    }
+  });
+
+  printButton.addEventListener('click', () => processAction(() => {
+    document.body.classList.add('printing-qr-result');
+    window.addEventListener('afterprint', () => document.body.classList.remove('printing-qr-result'), { once: true });
+    window.print();
+  }));
+}
 
 // ============================================
 // UTR पेमेंट लॉजिक
