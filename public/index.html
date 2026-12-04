@@ -68,7 +68,7 @@
   .nav-link:hover { color: var(--brand); background: #f8fafc; }
   .nav-link.active { color: var(--brand); border-bottom-color: var(--brand); }
 
-  #homeView, #pricingView, #toolView { padding:32px 24px; max-width:1100px; margin:0 auto; }
+  #homeView, #pricingView, #toolView, #walletView { padding:32px 24px; max-width:1100px; margin:0 auto; }
   .services { display:grid; gap:18px; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); margin-top:20px;}
   .service-card { background:#fff; border-radius:14px; padding:24px 20px; cursor:pointer; border:2px solid transparent; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05); transition:0.2s;}
   .service-card:hover { transform:translateY(-3px); border-color:var(--brand); }
@@ -79,6 +79,21 @@
   .price-card { background:#fff; padding:30px 20px; border-radius:16px; text-align:center; box-shadow:0 4px 20px rgba(0,0,0,0.05); border:2px solid var(--line); }
   .price-card .amount { font-size:36px; font-weight:800; color:var(--brand); margin-bottom:10px; }
   .price-card button { width:100%; padding:12px; border:none; border-radius:8px; background:var(--brand); color:#fff; font-size:16px; font-weight:bold; cursor:pointer; }
+
+  .wallet-grid { display:grid; grid-template-columns:minmax(0, .8fr) minmax(0, 1.2fr); gap:18px; }
+  .wallet-card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:22px; box-shadow:0 4px 12px rgba(15,23,42,.04); }
+  .wallet-card h3 { margin:0 0 16px; }
+  .wallet-balance { display:block; font-size:32px; font-weight:800; color:var(--brand); margin-top:8px; }
+  .wallet-add-row { display:flex; gap:8px; margin-top:18px; }
+  .wallet-add-row input { min-width:0; flex:1; padding:11px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  .wallet-add-row button { padding:10px 14px; border:0; border-radius:8px; background:var(--brand); color:#fff; font-weight:700; cursor:pointer; }
+  .wallet-transactions { display:grid; gap:0; }
+  .wallet-transaction { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:13px 0; border-bottom:1px solid var(--line); }
+  .wallet-transaction:last-child { border-bottom:0; }
+  .wallet-transaction small { display:block; color:var(--muted); margin-top:4px; }
+  .wallet-credit { color:#15803d; }
+  .wallet-debit { color:#b91c1c; }
+  @media (max-width:640px) { .wallet-grid { grid-template-columns:1fr; } .wallet-add-row { flex-direction:column; } }
 
   .tool-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
   .back-btn { background:#fff; border:1px solid #ccc; padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:bold;}
@@ -182,6 +197,7 @@
     <div class="nav-container">
       <button class="nav-link active" id="navHomeBtn" onclick="goHome()">🏠 Home</button>
       <button class="nav-link" id="navPricingBtn" onclick="showPricing()">💎 Premium Plans</button>
+      <button class="nav-link" id="navWalletBtn" onclick="showWallet()">👛 Wallet</button>
     </div>
   </nav>
 
@@ -196,6 +212,28 @@
       <h2 style="margin:0;">Choose Your Plan</h2>
     </div>
     <div class="pricing-grid" id="planGrid"></div>
+  </section>
+
+  <section id="walletView" class="hidden">
+    <div class="tool-header">
+      <button class="back-btn" onclick="goHome()">← Back</button>
+      <h2 style="margin:0;">My Wallet</h2>
+    </div>
+    <div class="wallet-grid">
+      <div class="wallet-card">
+        <h3>Wallet Balance</h3>
+        <span class="wallet-balance" id="walletBalance">₹0</span>
+        <label for="walletAddAmount" style="display:block;margin-top:18px;font-weight:600;">Add money via UPI</label>
+        <div class="wallet-add-row">
+          <input id="walletAddAmount" type="number" min="1" max="100000" step="1" placeholder="Amount in ₹">
+          <button type="button" onclick="requestWalletTopup()">Add Money</button>
+        </div>
+      </div>
+      <div class="wallet-card">
+        <h3>Transaction History</h3>
+        <div id="walletTransactions" class="wallet-transactions"><p style="color:var(--muted);">Loading...</p></div>
+      </div>
+    </div>
   </section>
 
   <section id="toolView" class="hidden">
@@ -213,6 +251,8 @@
     <h3>💰 UPI Payment</h3>
     <p style="font-size:13px; color:#666;">QR स्कैन करके पैसे भेजें और नीचे UTR (Transaction ID) डालें</p>
     <h2 style="color:var(--brand); margin:10px 0;">₹<span id="utrAmount">0</span></h2>
+    <button class="btn-submit" id="walletPayBtn" type="button" style="margin-bottom:8px;">Pay from Wallet</button>
+    <p id="upiChoiceLabel" style="font-size:13px;color:#666;margin:8px 0;">Or pay using UPI</p>
     <div class="qr-wrap" id="utrQrContainer"></div>
     <div class="upi-info" id="utrUpiId">loading...</div>
     <input type="text" id="utrInput" class="utr-input" placeholder="12 अंकों का UTR / Ref No." maxlength="12">
@@ -229,6 +269,8 @@ let currentName = localStorage.getItem('csc_name') || null;
 let currentExpiry = localStorage.getItem('csc_expiry') || 0;
 let currentPaymentType = null;
 let currentPlanId = null;
+let currentPaymentAmount = 0;
+let currentWalletBalance = 0;
 
 const SERVICES = {
   passportPhoto12: { name: "12 Photos (4x6 Paper)", icon: "📸", price: 50 },
@@ -251,8 +293,8 @@ const PLANS = {
   yearly: { name: "Yearly Plan", price: 2499, desc: "365 Days Unlimited", days: 365 }
 };
 
-let UPI_CONFIG = { upiId: "paytm.s16c86i@pty", name: "AFD hub" };
-fetch('/api/config').then(r=>r.json()).then(d => UPI_CONFIG = d).catch(e=>console.log("Config error"));
+let UPI_CONFIG = { upiId: "", name: "AFD hub" };
+const UPI_CONFIG_READY = fetch('/api/config').then(r=>r.json()).then(d => UPI_CONFIG = d).catch(e=>console.log("Config error"));
 
 function switchTab(tab) {
   if(tab === 'login') {
@@ -314,7 +356,7 @@ async function login() {
       currentPhone = phone; currentName = data.user.name; currentExpiry = data.user.expiry;
       localStorage.setItem('csc_phone', phone); localStorage.setItem('csc_name', currentName); localStorage.setItem('csc_expiry', currentExpiry);
       document.getElementById('loginPage').classList.add('hidden'); document.getElementById('appContent').classList.remove('hidden');
-      setActiveNav('navHomeBtn'); updateStatusUI();
+      setActiveNav('navHomeBtn'); updateStatusUI(); loadWallet();
     } else { alert(data.error); }
   } catch(e) { alert("सर्वर से कनेक्ट नहीं हो पा रहा है।"); }
 }
@@ -347,6 +389,7 @@ async function checkAutoLogin() {
       document.getElementById('appContent').classList.remove('hidden');
       setActiveNav('navHomeBtn');
       updateStatusUI();
+      loadWallet();
     } else {
       logout();
     }
@@ -388,12 +431,21 @@ function renderPricing() {
   });
 }
 
-function showPricing() { setActiveNav('navPricingBtn'); document.getElementById("homeView").classList.add("hidden"); document.getElementById("toolView").classList.add("hidden"); document.getElementById("pricingView").classList.remove("hidden"); }
-function goHome() { setActiveNav('navHomeBtn'); document.getElementById("pricingView").classList.add("hidden"); document.getElementById("toolView").classList.add("hidden"); document.getElementById("homeView").classList.remove("hidden"); updateStatusUI(); }
+function showPricing() { setActiveNav('navPricingBtn'); document.getElementById("homeView").classList.add("hidden"); document.getElementById("toolView").classList.add("hidden"); document.getElementById("walletView").classList.add("hidden"); document.getElementById("pricingView").classList.remove("hidden"); }
+function goHome() { setActiveNav('navHomeBtn'); document.getElementById("pricingView").classList.add("hidden"); document.getElementById("toolView").classList.add("hidden"); document.getElementById("walletView").classList.add("hidden"); document.getElementById("homeView").classList.remove("hidden"); updateStatusUI(); }
+
+function showWallet() {
+  setActiveNav('navWalletBtn');
+  document.getElementById("homeView").classList.add("hidden");
+  document.getElementById("pricingView").classList.add("hidden");
+  document.getElementById("toolView").classList.add("hidden");
+  document.getElementById("walletView").classList.remove("hidden");
+  loadWallet();
+}
 
 function openTool(id) {
   currentService = id; setActiveNav('navHomeBtn');
-  document.getElementById("homeView").classList.add("hidden"); document.getElementById("toolView").classList.remove("hidden");
+  document.getElementById("homeView").classList.add("hidden"); document.getElementById("pricingView").classList.add("hidden"); document.getElementById("walletView").classList.add("hidden"); document.getElementById("toolView").classList.remove("hidden");
   document.getElementById("toolTitle").innerText = SERVICES[id].name;
   const body = document.getElementById("toolBody"); body.innerHTML = "";
   
@@ -425,14 +477,22 @@ function buyPlan(planId) {
   showUTRModal(plan.price, 'plan', planId, () => { goHome(); });
 }
 
-function showUTRModal(amount, type, planId, onSuccess) {
-  currentPaymentType = type; currentPlanId = planId; window.onPaymentSuccess = onSuccess;
+async function showUTRModal(amount, type, planId, onSuccess) {
+  await UPI_CONFIG_READY;
+  if (!UPI_CONFIG.upiId) return alert('UPI payment चालू नहीं है। Admin से MERCHANT_UPI_ID configure करवाएं।');
+  currentPaymentType = type; currentPlanId = planId; currentPaymentAmount = amount; window.onPaymentSuccess = onSuccess;
   document.getElementById('utrAmount').innerText = amount;
   document.getElementById('utrUpiId').innerText = UPI_CONFIG.upiId;
   document.getElementById('utrInput').value = '';
   document.getElementById('utrStatusMsg').style.display = 'none';
   
   const btn = document.getElementById('utrSubmitBtn'); btn.style.display = 'block'; btn.innerText = "✅ Submit UTR"; btn.disabled = false;
+  const walletButton = document.getElementById('walletPayBtn');
+  const showWalletPayment = type !== 'wallet';
+  walletButton.classList.toggle('hidden', !showWalletPayment);
+  walletButton.disabled = false;
+  walletButton.innerText = `Pay ₹${amount} from Wallet (balance ₹${currentWalletBalance})`;
+  document.getElementById('upiChoiceLabel').classList.toggle('hidden', !showWalletPayment);
   
   const qrContainer = document.getElementById('utrQrContainer'); qrContainer.innerHTML = "";
   const upiUrl = `upi://pay?pa=${encodeURIComponent(UPI_CONFIG.upiId)}&pn=${encodeURIComponent(UPI_CONFIG.name)}&am=${amount}&cu=INR`;
@@ -448,7 +508,7 @@ async function submitUTR() {
   const btn = document.getElementById('utrSubmitBtn'); btn.innerText = "⏳ Submitting..."; btn.disabled = true;
 
   try {
-    const amount = currentPaymentType === 'plan' ? PLANS[currentPlanId].price : SERVICES[currentService].price;
+    const amount = currentPaymentType === 'plan' ? PLANS[currentPlanId].price : currentPaymentType === 'service' ? SERVICES[currentService].price : currentPaymentAmount;
     const controller = new AbortController(); const timeoutId = setTimeout(() => controller.abort(), 10000);
 
     const res = await fetch('/api/submit-utr', {
@@ -466,7 +526,12 @@ async function submitUTR() {
         const statusRes = await fetch(`/api/check-utr/${currentPhone}`); const statusData = await statusRes.json();
         if(statusData.status === 'APPROVED') {
           clearInterval(checkInterval); document.getElementById('utrStatusMsg').innerText = "🎉 पेमेंट अप्रूव हो गया!";
-          if(currentPaymentType === 'plan') { const plan = PLANS[currentPlanId]; currentExpiry = Date.now() + (plan.days * 24 * 60 * 60 * 1000); localStorage.setItem('csc_expiry', currentExpiry); updateStatusUI(); }
+          if(currentPaymentType === 'plan') {
+            const sessionRes = await fetch('/api/session');
+            const sessionData = await sessionRes.json();
+            if (sessionData.success) { currentExpiry = sessionData.user.expiry; localStorage.setItem('csc_expiry', currentExpiry); updateStatusUI(); }
+          }
+          if(currentPaymentType === 'wallet') await loadWallet();
           setTimeout(() => { document.getElementById('utrModal').classList.add('hidden'); if(window.onPaymentSuccess) window.onPaymentSuccess(); }, 1000);
         }
       }, 3000);
@@ -477,6 +542,85 @@ async function submitUTR() {
     btn.innerText = "✅ Submit UTR"; btn.disabled = false;
   }
 }
+
+async function payFromWallet() {
+  const button = document.getElementById('walletPayBtn');
+  button.disabled = true;
+  button.innerText = 'Processing wallet payment...';
+  try {
+    const itemId = currentPaymentType === 'plan' ? currentPlanId : currentService;
+    const response = await fetch('/api/wallet/charge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: currentPaymentType, itemId })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Wallet payment failed.');
+    currentWalletBalance = result.balance;
+    if (result.expiry) {
+      currentExpiry = result.expiry;
+      localStorage.setItem('csc_expiry', currentExpiry);
+      updateStatusUI();
+    }
+    await loadWallet();
+    document.getElementById('utrModal').classList.add('hidden');
+    const onSuccess = window.onPaymentSuccess;
+    window.onPaymentSuccess = null;
+    if (onSuccess) onSuccess();
+  } catch (error) {
+    alert(error.message);
+    button.disabled = false;
+    button.innerText = `Pay ₹${currentPaymentAmount} from Wallet (balance ₹${currentWalletBalance})`;
+  }
+}
+
+async function loadWallet() {
+  const list = document.getElementById('walletTransactions');
+  try {
+    const response = await fetch('/api/wallet');
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Wallet load nahi ho paya.');
+    currentWalletBalance = result.balance;
+    document.getElementById('walletBalance').innerText = `₹${result.balance}`;
+    list.innerHTML = '';
+    if (!result.transactions.length) {
+      const empty = document.createElement('p');
+      empty.style.color = 'var(--muted)';
+      empty.textContent = 'Abhi koi transaction nahi hai.';
+      list.appendChild(empty);
+      return;
+    }
+    result.transactions.forEach(transaction => {
+      const row = document.createElement('div');
+      row.className = 'wallet-transaction';
+      const details = document.createElement('div');
+      const description = document.createElement('strong');
+      description.textContent = transaction.description;
+      const date = document.createElement('small');
+      date.textContent = new Date(transaction.createdAt).toLocaleString('en-IN');
+      details.append(description, date);
+      const amount = document.createElement('strong');
+      const isCredit = transaction.type === 'credit';
+      amount.className = isCredit ? 'wallet-credit' : 'wallet-debit';
+      amount.textContent = `${isCredit ? '+' : '-'}₹${transaction.amount}`;
+      row.append(details, amount);
+      list.appendChild(row);
+    });
+  } catch (error) {
+    list.textContent = error.message;
+  }
+}
+
+function requestWalletTopup() {
+  const amount = Number(document.getElementById('walletAddAmount').value);
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100000) return alert('₹1 से ₹100000 तक की पूरी राशि डालें।');
+  showUTRModal(amount, 'wallet', null, async () => {
+    document.getElementById('walletAddAmount').value = '';
+    await loadWallet();
+  });
+}
+
+document.getElementById('walletPayBtn').addEventListener('click', payFromWallet);
 
 function cancelUTR() { document.getElementById('utrModal').classList.add('hidden'); window.onPaymentSuccess = null; }
 

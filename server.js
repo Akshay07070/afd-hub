@@ -24,7 +24,7 @@ const upload = multer({
   fileFilter: (req, file, callback) => callback(null, file.mimetype === 'application/pdf')
 });
 
-const DB_FILE = 'users.json';
+const DB_FILE = process.env.USER_DB_FILE || 'users.json';
 let usersDB = {};
 if (fs.existsSync(DB_FILE)) {
   try {
@@ -37,6 +37,30 @@ if (fs.existsSync(DB_FILE)) {
 function saveDB() {
   fs.writeFileSync(DB_FILE, JSON.stringify(usersDB, null, 2));
 }
+
+function getWalletBalance(user) {
+  const balance = Number(user.walletBalance || 0);
+  return Number.isSafeInteger(balance) && balance >= 0 ? balance : 0;
+}
+
+function recordWalletTransaction(user, type, amount, description) {
+  const balance = getWalletBalance(user);
+  const nextBalance = type === 'credit' ? balance + amount : balance - amount;
+  if (!Number.isSafeInteger(nextBalance) || nextBalance < 0) throw new Error('Insufficient wallet balance');
+  user.walletBalance = nextBalance;
+  const transactions = Array.isArray(user.walletTransactions) ? user.walletTransactions : [];
+  transactions.unshift({
+    id: crypto.randomBytes(12).toString('hex'),
+    type,
+    amount,
+    description,
+    createdAt: Date.now(),
+    balanceAfter: nextBalance
+  });
+  user.walletTransactions = transactions.slice(0, 100);
+  return nextBalance;
+}
+
 const pendingUTRs = [];
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 if (!ADMIN_PASSWORD) {
@@ -94,6 +118,16 @@ function requireAdmin(req, res) {
 }
 const MERCHANT_UPI_ID = process.env.MERCHANT_UPI_ID || "";
 const MERCHANT_NAME = process.env.MERCHANT_NAME || "AFD hub";
+const WALLET_SERVICE_PRICES = {
+  passportPhoto12: 50, passportPhoto6: 30, cropImage: 10, resizeImage: 10,
+  compressImage: 10, mirrorImage: 10, pdfToJpg: 20, imgToPdf: 20,
+  mergePdf: 20, splitPdf: 20, compressPdf: 20, aadhaarPrint: 20
+};
+const WALLET_PLANS = {
+  monthly: { price: 299, days: 30 },
+  quarterly: { price: 799, days: 90 },
+  yearly: { price: 2499, days: 365 }
+};
 // 1. Registration & Login
 app.post('/api/register', (req, res) => {
   const { phone: rawPhone, name: rawName, password } = req.body;
@@ -102,7 +136,7 @@ app.post('/api/register', (req, res) => {
   if (!isValidPhone(phone) || name.length < 2 || name.length > 50) return res.status(400).json({ error: "सही नाम और 10 अंकों का नंबर डालें।" });
   if (typeof password !== 'string' || password.length < 8 || password.length > 72) return res.status(400).json({ error: "पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।" });
   if (usersDB[phone]) return res.status(400).json({ error: "यह नंबर पहले से रजिस्टर्ड है।" });
-  usersDB[phone] = { phone, name, expiry: 0, passwordHash: createPasswordHash(password) };
+  usersDB[phone] = { phone, name, expiry: 0, walletBalance: 0, walletTransactions: [], passwordHash: createPasswordHash(password) };
   saveDB();
   res.json({ success: true, message: "रजिस्ट्रेशन सफल!" });
 });
@@ -135,6 +169,45 @@ app.post('/api/logout', (req, res) => {
   res.json({ success: true });
 });
 
+app.get('/api/wallet', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  res.json({
+    success: true,
+    balance: getWalletBalance(user),
+    transactions: Array.isArray(user.walletTransactions) ? user.walletTransactions.slice(0, 50) : []
+  });
+});
+
+app.post('/api/wallet/charge', (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const body = req.body || {};
+  let amount;
+  let plan;
+
+  if (body.type === 'service' && Object.hasOwn(WALLET_SERVICE_PRICES, body.itemId)) {
+    amount = WALLET_SERVICE_PRICES[body.itemId];
+  } else if (body.type === 'plan' && Object.hasOwn(WALLET_PLANS, body.itemId)) {
+    plan = WALLET_PLANS[body.itemId];
+    amount = plan.price;
+  } else {
+    return res.status(400).json({ error: 'अमान्य सर्विस या प्लान।' });
+  }
+
+  if (getWalletBalance(user) < amount) {
+    return res.status(400).json({ error: 'Wallet balance कम है। पहले wallet में पैसे जोड़ें।', balance: getWalletBalance(user) });
+  }
+
+  const balance = recordWalletTransaction(user, 'debit', amount, plan ? 'Premium plan' : 'Service payment');
+  if (plan) {
+    const currentExpiry = Number(user.expiry);
+    user.expiry = Math.max(Date.now(), Number.isFinite(currentExpiry) ? currentExpiry : 0) + plan.days * 24 * 60 * 60 * 1000;
+  }
+  saveDB();
+  res.json({ success: true, balance, expiry: user.expiry, message: 'Wallet payment successful.' });
+});
+
 // 2. UTR सबमिट करना (Duplicate Check के साथ)
 app.post('/api/submit-utr', (req, res) => {
   try {
@@ -146,9 +219,10 @@ app.post('/api/submit-utr', (req, res) => {
     if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 100000) {
       return res.status(400).json({ error: 'अवैध राशि!' });
     }
-    if (!['plan', 'service'].includes(type)) {
+    if (!['plan', 'service', 'wallet'].includes(type)) {
       return res.status(400).json({ error: 'अवैध प्रकार!' });
     }
+    if (!Number.isSafeInteger(numericAmount)) return res.status(400).json({ error: 'राशि पूर्ण रुपये में डालें।' });
     
     const cleanUTR = String(utr || '').trim();
     if (!/^\d{12}$/.test(cleanUTR)) {
@@ -194,7 +268,27 @@ app.get('/api/owner/pending-utrs', (req, res) => {
 
 app.get('/api/owner/users', (req, res) => {
   if (!requireAdmin(req, res)) return;
-  res.json({ success: true, users: Object.values(usersDB).map(({ passwordHash, ...user }) => user) });
+  res.json({ success: true, users: Object.values(usersDB).map(user => ({
+    phone: user.phone,
+    name: user.name,
+    expiry: user.expiry,
+    walletBalance: getWalletBalance(user)
+  })) });
+});
+
+app.post('/api/owner/wallet-credit', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const body = req.body || {};
+  const phone = String(body.phone || '').trim();
+  const amount = Number(body.amount);
+  const user = usersDB[phone];
+  if (!isValidPhone(phone) || !user) return res.status(404).json({ error: 'यूजर नहीं मिला।' });
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100000) {
+    return res.status(400).json({ error: 'राशि 1 से 100000 रुपये के बीच पूर्ण संख्या होनी चाहिए।' });
+  }
+  recordWalletTransaction(user, 'credit', amount, 'Admin wallet credit');
+  saveDB();
+  res.json({ success: true, balance: user.walletBalance, message: 'Wallet balance update ho gaya.' });
 });
 
 app.post('/api/owner/grant-premium', (req, res) => {
@@ -235,13 +329,17 @@ app.post('/api/owner/approve-utr', (req, res) => {
   
   const utrReq = pendingUTRs.find(u => u.reqId === reqId);
   if (!utrReq) return res.status(404).json({ error: "Request not found" });
+  if (utrReq.status !== 'PENDING') return res.status(409).json({ error: 'यह UTR पहले ही प्रोसेस हो चुका है।' });
 
   utrReq.status = 'APPROVED';
   
   if (utrReq.type === 'plan' && usersDB[utrReq.phone]) {
-    const planDays = utrReq.planId === 'monthly' ? 30 : utrReq.planId === 'quarterly' ? 90 : 365;
-    const expiry = Date.now() + (planDays * 24 * 60 * 60 * 1000);
-    usersDB[utrReq.phone].expiry = expiry;
+    const plan = WALLET_PLANS[utrReq.planId];
+    const currentExpiry = Number(usersDB[utrReq.phone].expiry);
+    usersDB[utrReq.phone].expiry = Math.max(Date.now(), Number.isFinite(currentExpiry) ? currentExpiry : 0) + (plan?.days || 365) * 24 * 60 * 60 * 1000;
+    saveDB();
+  } else if (utrReq.type === 'wallet' && usersDB[utrReq.phone]) {
+    recordWalletTransaction(usersDB[utrReq.phone], 'credit', Number(utrReq.amount), 'UPI wallet top-up');
     saveDB();
   }
   res.json({ success: true, message: "UTR Approved!" });

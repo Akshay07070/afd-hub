@@ -46,7 +46,7 @@
         <button onclick="loadPendingUTRs()" style="padding:8px 12px;font-size:12px;">🔄 Refresh</button>
       </div>
       <table>
-        <thead><tr><th>Mobile</th><th>Amount</th><th>UTR No.</th><th>Action</th></tr></thead>
+        <thead><tr><th>Mobile</th><th>Amount</th><th>Purpose</th><th>UTR No.</th><th>Action</th></tr></thead>
         <tbody id="utrTable"></tbody>
       </table>
     </div>
@@ -57,7 +57,7 @@
         <button onclick="loadUsers()" style="padding:8px 12px;font-size:12px;">🔄 Refresh</button>
       </div>
       <table>
-        <thead><tr><th>Name</th><th>Mobile</th><th>Status</th><th>Expiry</th><th>Testing access</th><th>Password</th></tr></thead>
+        <thead><tr><th>Name</th><th>Mobile</th><th>Status</th><th>Expiry</th><th>Wallet</th><th>Credit wallet</th><th>Testing access</th><th>Password</th></tr></thead>
         <tbody id="userTable"></tbody>
       </table>
     </div>
@@ -113,12 +113,13 @@
     try {
       const result = await safeFetch('/api/owner/pending-utrs');
       const tbody = document.getElementById("utrTable");
-      tbody.innerHTML = result.data.utrs.length === 0 ? `<tr><td colspan="4" style="text-align:center;">कोई पेंडिंग UTR नहीं है</td></tr>` : "";
+      tbody.innerHTML = result.data.utrs.length === 0 ? `<tr><td colspan="5" style="text-align:center;">कोई पेंडिंग UTR नहीं है</td></tr>` : "";
       result.data.utrs.forEach(u => {
         tbody.innerHTML += `
           <tr>
             <td><b>${escapeHTML(u.phone)}</b></td>
             <td>₹${escapeHTML(u.amount)}</td>
+            <td>${u.type === 'wallet' ? 'Wallet top-up' : u.type === 'plan' ? 'Premium plan' : 'Service'}</td>
             <td style="font-family:monospace; font-size:15px; font-weight:bold;">${escapeHTML(u.utr)}</td>
             <td><button class="approve" data-request-id="${escapeHTML(u.reqId)}">✅ Approve</button></td>
           </tr>
@@ -146,7 +147,7 @@
     try {
       const result = await safeFetch('/api/owner/users');
       const tbody = document.getElementById("userTable"); tbody.innerHTML = "";
-      if(result.data.users.length === 0) { tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;">कोई यूजर नहीं मिला</td></tr>`; return; }
+      if(result.data.users.length === 0) { tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;">कोई यूजर नहीं मिला</td></tr>`; return; }
       result.data.users.forEach(u => {
         const isPremium = u.expiry > Date.now();
         const dateStr = isPremium ? new Date(u.expiry).toLocaleDateString('en-IN') : "-";
@@ -156,6 +157,11 @@
             <td>${escapeHTML(u.phone)}</td>
             <td><span class="badge ${isPremium?'premium':'free'}">${isPremium?'Premium':'Free'}</span></td>
             <td>${dateStr}</td>
+            <td>₹${escapeHTML(u.walletBalance ?? 0)}</td>
+            <td>
+              <input type="number" min="1" max="100000" step="1" data-wallet-credit-amount="${escapeHTML(u.phone)}" placeholder="राशि" aria-label="${escapeHTML(u.name)} के wallet में रुपये जोड़ें">
+              <button type="button" data-wallet-credit="${escapeHTML(u.phone)}">Add</button>
+            </td>
             <td><button type="button" data-grant-premium="${escapeHTML(u.phone)}">+30 दिन premium</button></td>
             <td>
               <input type="password" data-user-password="${escapeHTML(u.phone)}" minlength="8" maxlength="72" autocomplete="new-password" placeholder="नया पासवर्ड" aria-label="${escapeHTML(u.name)} का नया पासवर्ड">
@@ -169,6 +175,9 @@
       });
       tbody.querySelectorAll('[data-grant-premium]').forEach(button => {
         button.addEventListener('click', () => grantPremium(button));
+      });
+      tbody.querySelectorAll('[data-wallet-credit]').forEach(button => {
+        button.addEventListener('click', () => creditWallet(button));
       });
     } catch(e) { console.error(e); }
   }
@@ -184,6 +193,25 @@
       });
       const result = await res.json();
       if (!res.ok) throw new Error(result.error || "Premium access नहीं दिया जा सका।");
+      alert(result.message);
+      await loadUsers();
+    } catch (err) { alert(err.message); }
+  }
+
+  async function creditWallet(button) {
+    const phone = button.dataset.walletCredit;
+    const input = button.closest('tr').querySelector('[data-wallet-credit-amount]');
+    const amount = Number(input.value);
+    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100000) return alert('राशि 1 से 100000 रुपये के बीच डालें।');
+    if (!confirm(`क्या इस यूजर के wallet में ₹${amount} जोड़ना चाहते हैं?`)) return;
+    try {
+      const res = await fetch('/api/owner/wallet-credit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, amount })
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Wallet credit नहीं हो सका।');
       alert(result.message);
       await loadUsers();
     } catch (err) { alert(err.message); }
