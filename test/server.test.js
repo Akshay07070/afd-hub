@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const ExcelJS = require('exceljs');
 
 const testDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'css-app-test-'));
 const previousDbFile = process.env.USER_DB_FILE;
@@ -42,6 +43,9 @@ test('unauthenticated session and owner routes are protected', async () => {
 
   const owner = await fetch(`${baseUrl}/api/owner/users`);
   assert.equal(owner.status, 403);
+
+  const userExport = await fetch(`${baseUrl}/api/owner/users.xlsx`);
+  assert.equal(userExport.status, 403);
 
   const wallet = await fetch(`${baseUrl}/api/wallet`);
   assert.equal(wallet.status, 401);
@@ -84,6 +88,21 @@ test('wallet top-ups are credited once and wallet charges use server prices', as
   });
   const ownerCookie = (ownerLogin.headers.get('set-cookie') || '').split(';')[0];
   assert.ok(ownerCookie.startsWith('admin='));
+
+  const userExport = await fetch(`${baseUrl}/api/owner/users.xlsx`, { headers: { Cookie: ownerCookie } });
+  assert.equal(userExport.status, 200);
+  assert.match(userExport.headers.get('content-type') || '', /spreadsheetml\.sheet/);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(Buffer.from(await userExport.arrayBuffer()));
+  const userSheet = workbook.getWorksheet('Registered Users');
+  assert.deepEqual(userSheet.getRow(1).values.slice(1), [
+    'Name', 'Mobile', 'Status', 'Premium Expiry', 'Wallet Balance (INR)'
+  ]);
+  assert.equal(userSheet.getRow(2).getCell(1).value, 'Wallet Test');
+  assert.equal(userSheet.getRow(2).getCell(2).value, phone);
+  assert.equal(userSheet.getRow(2).getCell(3).value, 'Free');
+  assert.equal(userSheet.getRow(2).getCell(4).value, null);
+  assert.equal(userSheet.getRow(2).getCell(5).value, 0);
 
   const approve = () => fetch(`${baseUrl}/api/owner/approve-utr`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },

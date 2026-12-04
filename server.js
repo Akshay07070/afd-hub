@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
 const { PDFDocument } = require('pdf-lib');
+const ExcelJS = require('exceljs');
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
@@ -282,6 +283,46 @@ app.get('/api/owner/users', (req, res) => {
     expiry: user.expiry,
     walletBalance: getWalletBalance(user)
   })) });
+});
+
+app.get('/api/owner/users.xlsx', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('Registered Users');
+    worksheet.columns = [
+      { header: 'Name', key: 'name', width: 28 },
+      { header: 'Mobile', key: 'phone', width: 18 },
+      { header: 'Status', key: 'status', width: 14 },
+      { header: 'Premium Expiry', key: 'premiumExpiry', width: 20 },
+      { header: 'Wallet Balance (INR)', key: 'walletBalance', width: 22 }
+    ];
+    worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+    worksheet.autoFilter = 'A1:E1';
+    worksheet.getRow(1).font = { bold: true };
+
+    for (const user of Object.values(usersDB)) {
+      const expiry = Number(user.expiry);
+      const isPremium = Number.isFinite(expiry) && expiry > Date.now();
+      worksheet.addRow({
+        name: user.name,
+        phone: String(user.phone),
+        status: isPremium ? 'Premium' : 'Free',
+        premiumExpiry: isPremium ? new Date(expiry) : null,
+        walletBalance: getWalletBalance(user)
+      });
+    }
+    worksheet.getColumn('premiumExpiry').numFmt = 'dd/mm/yyyy';
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="registered-users-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(Buffer.from(buffer));
+  } catch (error) {
+    console.error('User Excel export failed:', error);
+    res.status(500).json({ error: 'Excel export नहीं हो सका।' });
+  }
 });
 
 app.post('/api/owner/wallet-credit', (req, res) => {

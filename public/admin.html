@@ -54,7 +54,10 @@
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <h2>👥 All Users</h2>
-        <button onclick="loadUsers()" style="padding:8px 12px;font-size:12px;">🔄 Refresh</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" onclick="exportUsersExcel()" title="Download registered users as Excel" style="padding:8px 12px;font-size:12px;">📥 Excel</button>
+          <button type="button" onclick="loadUsers()" style="padding:8px 12px;font-size:12px;">🔄 Refresh</button>
+        </div>
       </div>
       <table>
         <thead><tr><th>Name</th><th>Mobile</th><th>Status</th><th>Expiry</th><th>Wallet</th><th>Credit wallet</th><th>Testing access</th><th>Password</th></tr></thead>
@@ -75,6 +78,25 @@
     const text = await res.text();
     try { return { ok: res.ok, data: JSON.parse(text) }; }
     catch (e) { throw new Error("सर्वर गलत डेटा भेज रहा है। क्या आपने 'node server.js' रीस्टार्ट किया है?"); }
+  }
+
+  async function exportUsersExcel() {
+    try {
+      const response = await fetch('/api/owner/users.xlsx');
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || 'Excel export नहीं हो सका।');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `registered-users-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) { alert(error.message); }
   }
 
   async function login() {
