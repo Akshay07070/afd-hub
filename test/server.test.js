@@ -63,6 +63,12 @@ test('wallet top-ups are credited once and wallet charges use server prices', as
   const userCookie = (login.headers.get('set-cookie') || '').split(';')[0];
   assert.ok(userCookie.startsWith('session='));
 
+  const directServicePayment = await fetch(`${baseUrl}/api/submit-utr`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+    body: JSON.stringify({ utr: '123456789013', amount: 30, type: 'service', serviceId: 'passportPhoto6' })
+  });
+  assert.equal(directServicePayment.status, 400);
+
   const submitTopup = await fetch(`${baseUrl}/api/submit-utr`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: userCookie },
     body: JSON.stringify({ utr: '123456789012', amount: 100, type: 'wallet' })

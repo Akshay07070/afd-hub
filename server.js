@@ -219,8 +219,8 @@ app.post('/api/submit-utr', (req, res) => {
     if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 100000) {
       return res.status(400).json({ error: 'अवैध राशि!' });
     }
-    if (!['plan', 'service', 'wallet'].includes(type)) {
-      return res.status(400).json({ error: 'अवैध प्रकार!' });
+    if (type !== 'wallet') {
+      return res.status(400).json({ error: 'सेवा और premium plan का भुगतान wallet से ही करें। UPI केवल wallet top-up के लिए है।' });
     }
     if (!Number.isSafeInteger(numericAmount)) return res.status(400).json({ error: 'राशि पूर्ण रुपये में डालें।' });
     
@@ -330,18 +330,13 @@ app.post('/api/owner/approve-utr', (req, res) => {
   const utrReq = pendingUTRs.find(u => u.reqId === reqId);
   if (!utrReq) return res.status(404).json({ error: "Request not found" });
   if (utrReq.status !== 'PENDING') return res.status(409).json({ error: 'यह UTR पहले ही प्रोसेस हो चुका है।' });
+  if (utrReq.type !== 'wallet') return res.status(400).json({ error: 'UPI approval केवल wallet top-up के लिए उपलब्ध है।' });
+  const user = usersDB[utrReq.phone];
+  if (!user) return res.status(404).json({ error: 'यूजर नहीं मिला।' });
 
   utrReq.status = 'APPROVED';
-  
-  if (utrReq.type === 'plan' && usersDB[utrReq.phone]) {
-    const plan = WALLET_PLANS[utrReq.planId];
-    const currentExpiry = Number(usersDB[utrReq.phone].expiry);
-    usersDB[utrReq.phone].expiry = Math.max(Date.now(), Number.isFinite(currentExpiry) ? currentExpiry : 0) + (plan?.days || 365) * 24 * 60 * 60 * 1000;
-    saveDB();
-  } else if (utrReq.type === 'wallet' && usersDB[utrReq.phone]) {
-    recordWalletTransaction(usersDB[utrReq.phone], 'credit', Number(utrReq.amount), 'UPI wallet top-up');
-    saveDB();
-  }
+  recordWalletTransaction(user, 'credit', Number(utrReq.amount), 'UPI wallet top-up');
+  saveDB();
   res.json({ success: true, message: "UTR Approved!" });
 });
 

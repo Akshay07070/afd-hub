@@ -248,15 +248,16 @@
 <!-- 3. UTR पेमेंट मॉडल -->
 <div class="modal hidden" id="utrModal">
   <div class="modal-box">
-    <h3>💰 UPI Payment</h3>
-    <p style="font-size:13px; color:#666;">QR स्कैन करके पैसे भेजें और नीचे UTR (Transaction ID) डालें</p>
+    <h3 id="paymentModalTitle">Wallet Payment</h3>
+    <p id="paymentModalInstructions" style="font-size:13px; color:#666;">Wallet balance से भुगतान करें।</p>
     <h2 style="color:var(--brand); margin:10px 0;">₹<span id="utrAmount">0</span></h2>
     <button class="btn-submit" id="walletPayBtn" type="button" style="margin-bottom:8px;">Pay from Wallet</button>
-    <p id="upiChoiceLabel" style="font-size:13px;color:#666;margin:8px 0;">Or pay using UPI</p>
-    <div class="qr-wrap" id="utrQrContainer"></div>
-    <div class="upi-info" id="utrUpiId">loading...</div>
-    <input type="text" id="utrInput" class="utr-input" placeholder="12 अंकों का UTR / Ref No." maxlength="12">
-    <button class="btn-submit" id="utrSubmitBtn" onclick="submitUTR()">✅ Submit UTR</button>
+    <div id="upiPaymentFields">
+      <div class="qr-wrap" id="utrQrContainer"></div>
+      <div class="upi-info" id="utrUpiId">loading...</div>
+      <input type="text" id="utrInput" class="utr-input" placeholder="12 अंकों का UTR / Ref No." maxlength="12">
+      <button class="btn-submit" id="utrSubmitBtn" onclick="submitUTR()">✅ Submit UTR</button>
+    </div>
     <button class="btn-cancel" onclick="cancelUTR()">Cancel</button>
     <p id="utrStatusMsg" style="font-size:13px; color:green; margin-top:15px; font-weight:bold; display:none;"></p>
   </div>
@@ -478,25 +479,31 @@ function buyPlan(planId) {
 }
 
 async function showUTRModal(amount, type, planId, onSuccess) {
-  await UPI_CONFIG_READY;
-  if (!UPI_CONFIG.upiId) return alert('UPI payment चालू नहीं है। Admin से MERCHANT_UPI_ID configure करवाएं।');
+  const isWalletTopup = type === 'wallet';
+  if (isWalletTopup) {
+    await UPI_CONFIG_READY;
+    if (!UPI_CONFIG.upiId) return alert('UPI payment चालू नहीं है। Admin से MERCHANT_UPI_ID configure करवाएं।');
+  }
   currentPaymentType = type; currentPlanId = planId; currentPaymentAmount = amount; window.onPaymentSuccess = onSuccess;
+  document.getElementById('paymentModalTitle').innerText = isWalletTopup ? '💰 Add money to wallet' : '👛 Wallet payment';
+  document.getElementById('paymentModalInstructions').innerText = isWalletTopup ? 'UPI से भुगतान करें; approval के बाद रकम wallet में जुड़ जाएगी।' : 'यह भुगतान wallet balance से होगा।';
   document.getElementById('utrAmount').innerText = amount;
-  document.getElementById('utrUpiId').innerText = UPI_CONFIG.upiId;
   document.getElementById('utrInput').value = '';
   document.getElementById('utrStatusMsg').style.display = 'none';
   
   const btn = document.getElementById('utrSubmitBtn'); btn.style.display = 'block'; btn.innerText = "✅ Submit UTR"; btn.disabled = false;
   const walletButton = document.getElementById('walletPayBtn');
-  const showWalletPayment = type !== 'wallet';
-  walletButton.classList.toggle('hidden', !showWalletPayment);
+  walletButton.classList.toggle('hidden', isWalletTopup);
   walletButton.disabled = false;
   walletButton.innerText = `Pay ₹${amount} from Wallet (balance ₹${currentWalletBalance})`;
-  document.getElementById('upiChoiceLabel').classList.toggle('hidden', !showWalletPayment);
+  document.getElementById('upiPaymentFields').classList.toggle('hidden', !isWalletTopup);
   
   const qrContainer = document.getElementById('utrQrContainer'); qrContainer.innerHTML = "";
-  const upiUrl = `upi://pay?pa=${encodeURIComponent(UPI_CONFIG.upiId)}&pn=${encodeURIComponent(UPI_CONFIG.name)}&am=${amount}&cu=INR`;
-  new QRCode(qrContainer, { text: upiUrl, width: 180, height: 180 });
+  if (isWalletTopup) {
+    document.getElementById('utrUpiId').innerText = UPI_CONFIG.upiId;
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(UPI_CONFIG.upiId)}&pn=${encodeURIComponent(UPI_CONFIG.name)}&am=${amount}&cu=INR`;
+    new QRCode(qrContainer, { text: upiUrl, width: 180, height: 180 });
+  }
 
   document.getElementById('utrModal').classList.remove('hidden');
 }
