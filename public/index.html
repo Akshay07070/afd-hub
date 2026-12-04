@@ -474,11 +474,13 @@ function renderPricing() {
 
 let currentAppView = { type: 'home' };
 let activeQrScannerStop = null;
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 history.replaceState({ afdHubView: currentAppView }, '', location.href);
 window.addEventListener('popstate', event => {
   if (!event.state?.afdHubView) return;
   currentAppView = event.state.afdHubView;
   renderAppView(currentAppView);
+  window.scrollTo(0, 0);
 });
 
 function navigateAppView(view) {
@@ -487,6 +489,7 @@ function navigateAppView(view) {
   }
   currentAppView = view;
   renderAppView(view);
+  window.scrollTo(0, 0);
 }
 
 function renderAppView(view) {
