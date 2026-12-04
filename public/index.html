@@ -107,9 +107,14 @@
   .qr-scan-actions button { padding:10px 12px; border:0; border-radius:8px; background:var(--brand); color:#fff; font-weight:700; cursor:pointer; }
   .qr-scan-status { min-height:20px; color:var(--muted); font-size:13px; }
   .qr-print-sheet { padding:18px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .qr-print-heading { margin:-18px -18px 14px; padding:12px 18px; border-radius:7px 7px 0 0; background:#2563eb; color:#fff; font-size:17px; font-weight:800; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
   .qr-print-sheet h3 { margin:0 0 6px; }
   .qr-print-sheet p { color:var(--muted); font-size:12px; }
   #qrPrintableText { min-height:90px; margin:12px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.5 monospace; }
+  .qr-print-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .qr-print-actions .btn-process { margin-top:10px; }
+  .qr-print-actions .btn-process:disabled { opacity:.5; cursor:not-allowed; }
+  @media (max-width:520px) { .qr-print-actions { grid-template-columns:1fr; } }
   @media (max-width:700px) { .qr-scan-grid { grid-template-columns:1fr; } }
   @media print {
     body.printing-qr-result * { visibility:hidden !important; }
@@ -307,7 +312,7 @@ let currentWalletBalance = 0;
 let pendingWalletAction = null;
 
 const SERVICES = {
-  qrScanPrint: { name: "QR Scan & Print", icon: "🔍", price: 20 },
+  qrScanPrint: { name: "QR Scan & Print", icon: "🔍", price: 5 },
   passportPhoto12: { name: "12 Photos (4x6 Paper)", icon: "📸", price: 50 },
   passportPhoto6:  { name: "6 Photos (4x6 Paper)", icon: "📸", price: 30 },
   cropImage:     { name: "Crop Image", icon: "✂️", price: 10 },
@@ -441,7 +446,8 @@ function renderHome() {
   const grid = document.getElementById("servicesGrid"); if(!grid) return; grid.innerHTML = "";
   Object.entries(SERVICES).forEach(([id, s]) => {
     const card = document.createElement("div"); card.className = "service-card";
-    card.innerHTML = `<div class="service-icon">${s.icon}</div><h3 style="margin:0 0 10px;">${s.name}</h3><div class="service-price">${isPremium() ? 'FREE' : '₹'+s.price}</div>`;
+    const priceLabel = isPremium() ? 'FREE' : id === 'qrScanPrint' ? '₹5–₹10' : '₹' + s.price;
+    card.innerHTML = `<div class="service-icon">${s.icon}</div><h3 style="margin:0 0 10px;">${s.name}</h3><div class="service-price">${priceLabel}</div>`;
     card.onclick = () => openTool(id); grid.appendChild(card);
   });
 }
@@ -550,18 +556,23 @@ function renderQrScanPrintTool(body) {
       <section class="qr-result-panel">
         <h3>Print preview</h3>
         <article id="qrPrintSheet" class="qr-print-sheet">
-          <h3>Scanned QR content</h3>
+          <div class="qr-print-heading">Scanned QR content</div>
           <p>Text decoded from the QR code</p>
           <pre id="qrPrintableText">No QR code scanned yet.</pre>
         </article>
-        <button type="button" class="btn-process" id="qrPrintButton" disabled>Print scanned content</button>
+        <div class="qr-print-actions">
+          <button type="button" class="btn-process" id="qrColorPrintButton" disabled>Color print · ₹10</button>
+          <button type="button" class="btn-process" id="qrWhatsAppPrintButton" disabled>WhatsApp print · ₹5</button>
+        </div>
+        <p id="qrShareStatus" class="qr-scan-status" role="status"></p>
       </section>
     </div>
   `;
 
   const status = document.getElementById('qrScanStatus');
   const result = document.getElementById('qrPrintableText');
-  const printButton = document.getElementById('qrPrintButton');
+  const colorPrintButton = document.getElementById('qrColorPrintButton');
+  const whatsAppPrintButton = document.getElementById('qrWhatsAppPrintButton');
   const startButton = document.getElementById('qrStartCamera');
   const stopButton = document.getElementById('qrStopCamera');
   let scanner = null;
@@ -577,7 +588,8 @@ function renderQrScanPrintTool(body) {
   function showScanResult(decodedText) {
     scanHandled = true;
     result.textContent = decodedText;
-    printButton.disabled = false;
+    colorPrintButton.disabled = false;
+    whatsAppPrintButton.disabled = false;
     status.textContent = 'QR read ho gaya. Print preview check karein.';
   }
 
@@ -642,21 +654,51 @@ function renderQrScanPrintTool(body) {
     }
   });
 
-  printButton.addEventListener('click', () => processAction(() => {
+  function printQrResult() {
     document.body.classList.add('printing-qr-result');
     window.addEventListener('afterprint', () => document.body.classList.remove('printing-qr-result'), { once: true });
     window.print();
+  }
+
+  colorPrintButton.addEventListener('click', () => processAction(printQrResult, {
+    itemId: 'qrPrintColor',
+    name: 'QR color print',
+    amount: 10,
+    continueLabel: 'Print now'
+  }));
+
+  whatsAppPrintButton.addEventListener('click', () => processAction(() => {
+    const shareUrl = `https://wa.me/?text=${encodeURIComponent(result.textContent)}`;
+    const link = document.createElement('a');
+    link.href = shareUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    document.getElementById('qrShareStatus').textContent = 'WhatsApp mein chat select karein; wahan se message ya print share kar sakte hain.';
+  }, {
+    itemId: 'qrPrintWhatsApp',
+    name: 'QR WhatsApp print',
+    amount: 5,
+    continueLabel: 'Open WhatsApp'
   }));
 }
 
 // ============================================
 // UTR पेमेंट लॉजिक
 // ============================================
-function processAction(callback) {
+function processAction(callback, paymentOption = {}) {
   if (isPremium()) { callback(); return; }
   const service = SERVICES[currentService];
   if (!service) return alert('इस काम के लिए wallet payment उपलब्ध नहीं है।');
-  pendingWalletAction = { callback, itemId: currentService, name: service.name, amount: service.price };
+  pendingWalletAction = {
+    callback,
+    itemId: paymentOption.itemId || currentService,
+    name: paymentOption.name || service.name,
+    amount: paymentOption.amount ?? service.price,
+    continueLabel: paymentOption.continueLabel || 'Download now'
+  };
   showWallet();
   renderWalletCheckout();
 }
@@ -827,7 +869,7 @@ function renderWalletCheckout() {
       : `Balance ₹${currentWalletBalance} hai. Pehle kam se kam ₹${pendingWalletAction.amount} wallet mein add karein.`;
   const button = document.getElementById('walletCheckoutPay');
   button.disabled = !pendingWalletAction.paid && !enoughBalance;
-  button.innerText = pendingWalletAction.paid ? 'Download now' : enoughBalance ? `Pay ₹${pendingWalletAction.amount} and continue` : 'Add money to continue';
+  button.innerText = pendingWalletAction.paid ? pendingWalletAction.continueLabel : enoughBalance ? `Pay ₹${pendingWalletAction.amount} and continue` : 'Add money to continue';
 }
 
 async function completePendingWalletAction() {

@@ -13,7 +13,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   next();
 });
 app.use(express.static('public'));
@@ -127,7 +127,7 @@ function requireAdmin(req, res) {
 const MERCHANT_UPI_ID = process.env.MERCHANT_UPI_ID || "";
 const MERCHANT_NAME = process.env.MERCHANT_NAME || "AFD hub";
 const WALLET_SERVICE_PRICES = {
-  qrScanPrint: 20, passportPhoto12: 50, passportPhoto6: 30, cropImage: 10, resizeImage: 10,
+  qrPrintColor: 10, qrPrintWhatsApp: 5, passportPhoto12: 50, passportPhoto6: 30, cropImage: 10, resizeImage: 10,
   compressImage: 10, mirrorImage: 10, pdfToJpg: 20, imgToPdf: 20,
   mergePdf: 20, splitPdf: 20, compressPdf: 20, aadhaarPrint: 20
 };
