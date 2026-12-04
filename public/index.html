@@ -445,37 +445,66 @@ function renderPricing() {
   });
 }
 
-function showPricing() { setActiveNav('navPricingBtn'); document.getElementById("homeView").classList.add("hidden"); document.getElementById("toolView").classList.add("hidden"); document.getElementById("walletView").classList.add("hidden"); document.getElementById("pricingView").classList.remove("hidden"); }
-function goHome() { setActiveNav('navHomeBtn'); document.getElementById("pricingView").classList.add("hidden"); document.getElementById("toolView").classList.add("hidden"); document.getElementById("walletView").classList.add("hidden"); document.getElementById("homeView").classList.remove("hidden"); updateStatusUI(); }
+let currentAppView = { type: 'home' };
+history.replaceState({ afdHubView: currentAppView }, '', location.href);
+window.addEventListener('popstate', event => {
+  if (!event.state?.afdHubView) return;
+  currentAppView = event.state.afdHubView;
+  renderAppView(currentAppView);
+});
 
-function showWallet() {
-  setActiveNav('navWalletBtn');
-  document.getElementById("homeView").classList.add("hidden");
-  document.getElementById("pricingView").classList.add("hidden");
-  document.getElementById("toolView").classList.add("hidden");
-  document.getElementById("walletView").classList.remove("hidden");
-  loadWallet();
+function navigateAppView(view) {
+  if (view.type !== currentAppView.type || view.serviceId !== currentAppView.serviceId) {
+    history.pushState({ afdHubView: view }, '', location.href);
+  }
+  currentAppView = view;
+  renderAppView(view);
 }
 
-function openTool(id) {
-  currentService = id; setActiveNav('navHomeBtn');
-  document.getElementById("homeView").classList.add("hidden"); document.getElementById("pricingView").classList.add("hidden"); document.getElementById("walletView").classList.add("hidden"); document.getElementById("toolView").classList.remove("hidden");
-  document.getElementById("toolTitle").innerText = SERVICES[id].name;
+function renderAppView(view) {
+  document.getElementById('homeView').classList.add('hidden');
+  document.getElementById('pricingView').classList.add('hidden');
+  document.getElementById('walletView').classList.add('hidden');
+  document.getElementById('toolView').classList.add('hidden');
+
+  if (view.type === 'pricing') {
+    setActiveNav('navPricingBtn');
+    document.getElementById('pricingView').classList.remove('hidden');
+  } else if (view.type === 'wallet') {
+    setActiveNav('navWalletBtn');
+    document.getElementById('walletView').classList.remove('hidden');
+    loadWallet();
+  } else if (view.type === 'tool' && SERVICES[view.serviceId]) {
+    currentService = view.serviceId;
+    setActiveNav('navHomeBtn');
+    document.getElementById('toolView').classList.remove('hidden');
+    document.getElementById('toolTitle').innerText = SERVICES[currentService].name;
   const body = document.getElementById("toolBody"); body.innerHTML = "";
   
-  if(id === 'passportPhoto12') renderPassportPhotoTool(body, 12);
-  else if(id === 'passportPhoto6') renderPassportPhotoTool(body, 6);
-  else if(id === 'cropImage') renderCropTool(body);
-  else if(id === 'resizeImage') renderResizeTool(body);
-  else if(id === 'compressImage') renderCompressImageTool(body);
-  else if(id === 'mirrorImage') renderMirrorImageTool(body);
-  else if(id === 'pdfToJpg') renderPdfToJpgTool(body);
-  else if(id === 'imgToPdf') renderImgToPdfTool(body);
-  else if(id === 'mergePdf') renderMergePdfTool(body);
-  else if(id === 'splitPdf') renderSplitPdfTool(body);
-  else if(id === 'compressPdf') renderCompressPdfTool(body);
-  else if(id === 'aadhaarPrint') renderAadhaarTool(body);
+    if(currentService === 'passportPhoto12') renderPassportPhotoTool(body, 12);
+    else if(currentService === 'passportPhoto6') renderPassportPhotoTool(body, 6);
+    else if(currentService === 'cropImage') renderCropTool(body);
+    else if(currentService === 'resizeImage') renderResizeTool(body);
+    else if(currentService === 'compressImage') renderCompressImageTool(body);
+    else if(currentService === 'mirrorImage') renderMirrorImageTool(body);
+    else if(currentService === 'pdfToJpg') renderPdfToJpgTool(body);
+    else if(currentService === 'imgToPdf') renderImgToPdfTool(body);
+    else if(currentService === 'mergePdf') renderMergePdfTool(body);
+    else if(currentService === 'splitPdf') renderSplitPdfTool(body);
+    else if(currentService === 'compressPdf') renderCompressPdfTool(body);
+    else if(currentService === 'aadhaarPrint') renderAadhaarTool(body);
+  } else {
+    currentService = null;
+    setActiveNav('navHomeBtn');
+    document.getElementById('homeView').classList.remove('hidden');
+    updateStatusUI();
+  }
 }
+
+function showPricing() { navigateAppView({ type: 'pricing' }); }
+function goHome() { navigateAppView({ type: 'home' }); }
+function showWallet() { navigateAppView({ type: 'wallet' }); }
+function openTool(id) { if (SERVICES[id]) navigateAppView({ type: 'tool', serviceId: id }); }
 
 // ============================================
 // UTR पेमेंट लॉजिक
