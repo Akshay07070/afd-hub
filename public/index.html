@@ -97,32 +97,6 @@
   .wallet-debit { color:#b91c1c; }
   @media (max-width:640px) { .wallet-grid { grid-template-columns:1fr; } .wallet-add-row { flex-direction:column; } }
 
-  .farm-profile-layout { display:grid; grid-template-columns:minmax(240px,350px) minmax(0,1fr); align-items:start; gap:20px; }
-  .farm-profile-form { display:grid; gap:12px; }
-  .farm-profile-form label { display:grid; gap:5px; font-size:13px; font-weight:700; color:var(--ink); }
-  .farm-profile-form input { width:100%; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; }
-  .farm-profile-card { width:min(100%,440px); min-height:270px; margin:0 auto; padding:20px; display:flex; flex-direction:column; justify-content:space-between; gap:14px; border:2px solid #166534; border-radius:14px; background:linear-gradient(145deg,#fff 0%,#f0fdf4 100%); color:#17251a; box-shadow:0 10px 24px rgba(22,101,52,.12); }
-  .farm-profile-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
-  .farm-profile-kicker { color:#166534; font-size:11px; font-weight:800; text-transform:uppercase; }
-  .farm-profile-head h3 { margin:5px 0 0; font-size:22px; overflow-wrap:anywhere; }
-  .farm-profile-stamp { flex:none; padding:6px 8px; border:2px solid #b91c1c; color:#b91c1c; font-size:10px; font-weight:900; text-align:center; transform:rotate(3deg); }
-  .farm-profile-content { display:grid; grid-template-columns:minmax(0,1fr) 92px; gap:14px; align-items:center; }
-  .farm-profile-details { display:grid; gap:8px; min-width:0; }
-  .farm-profile-details div { overflow-wrap:anywhere; font-size:13px; }
-  .farm-profile-details strong { display:block; color:#166534; font-size:10px; text-transform:uppercase; }
-  .farm-profile-photo { width:68px; height:78px; object-fit:cover; border:2px solid #bbf7d0; border-radius:8px; }
-  .farm-profile-photo.hidden { display:none !important; }
-  .farm-profile-qr { width:88px; height:88px; padding:4px; display:grid; place-items:center; border:1px solid #d1d5db; border-radius:7px; background:#fff; }
-  .farm-profile-qr img, .farm-profile-qr canvas { width:80px !important; height:80px !important; }
-  .farm-profile-footer { padding-top:9px; border-top:1px solid #bbf7d0; color:#526258; font-size:10px; }
-  @media (max-width:700px) { .farm-profile-layout { grid-template-columns:1fr; } .farm-profile-card { min-height:240px; padding:16px; } }
-  @media print {
-    body.printing-farm-profile * { visibility:hidden !important; }
-    body.printing-farm-profile #farmCardPrint, body.printing-farm-profile #farmCardPrint * { visibility:visible !important; }
-    body.printing-farm-profile #farmCardPrint { position:fixed; left:0; top:0; width:90mm; min-height:55mm; margin:0; padding:4mm; border-radius:3mm; box-shadow:none; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-    @page { size:auto; margin:8mm; }
-  }
-
   .tool-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
   .back-btn { background:#fff; border:1px solid #ccc; padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:bold;}
   .tool-body { background:#fff; border-radius:14px; padding:24px; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05); }
@@ -313,7 +287,6 @@ let currentWalletBalance = 0;
 let pendingWalletAction = null;
 
 const SERVICES = {
-  farmProfileCard: { name: "Farm Profile Card (Personal)", icon: "🌾", price: 20 },
   passportPhoto12: { name: "12 Photos (4x6 Paper)", icon: "📸", price: 50 },
   passportPhoto6:  { name: "6 Photos (4x6 Paper)", icon: "📸", price: 30 },
   cropImage:     { name: "Crop Image", icon: "✂️", price: 10 },
@@ -520,7 +493,6 @@ function renderAppView(view) {
     else if(currentService === 'splitPdf') renderSplitPdfTool(body);
     else if(currentService === 'compressPdf') renderCompressPdfTool(body);
     else if(currentService === 'aadhaarPrint') renderAadhaarTool(body);
-    else if(currentService === 'farmProfileCard') renderFarmProfileTool(body);
   } else {
     currentService = null;
     setActiveNav('navHomeBtn');
@@ -533,87 +505,6 @@ function showPricing() { navigateAppView({ type: 'pricing' }); }
 function goHome() { navigateAppView({ type: 'home' }); }
 function showWallet() { navigateAppView({ type: 'wallet' }); }
 function openTool(id) { if (SERVICES[id]) navigateAppView({ type: 'tool', serviceId: id }); }
-
-function renderFarmProfileTool(body) {
-  body.innerHTML = `
-    <div class="farm-profile-layout">
-      <div class="farm-profile-form">
-        <label>Farmer name<input id="farmProfileName" maxlength="70" autocomplete="name" placeholder="Your name"></label>
-        <label>Farm name<input id="farmProfileFarm" maxlength="70" placeholder="Farm or family farm"></label>
-        <label>Village / area<input id="farmProfileVillage" maxlength="80" autocomplete="address-level2" placeholder="Village or area"></label>
-        <label>Main crops<input id="farmProfileCrops" maxlength="100" placeholder="e.g. rice, wheat"></label>
-        <label>Profile photo (optional)<input id="farmProfilePhotoInput" type="file" accept="image/*"></label>
-        <button class="btn-process" id="farmProfilePrint">Print Profile Card</button>
-      </div>
-      <article class="farm-profile-card" id="farmCardPrint" aria-label="Personal farm profile card preview">
-        <div class="farm-profile-head">
-          <div><div class="farm-profile-kicker">Personal Farm Profile</div><h3 id="farmProfileCardName">Your name</h3></div>
-          <div class="farm-profile-stamp">NOT A<br>GOVERNMENT ID</div>
-        </div>
-        <div class="farm-profile-content">
-          <div class="farm-profile-details">
-            <img id="farmProfileCardPhoto" class="farm-profile-photo hidden" alt="Farm profile photo">
-            <div><strong>Farm</strong><span id="farmProfileCardFarm">Not provided</span></div>
-            <div><strong>Village / area</strong><span id="farmProfileCardVillage">Not provided</span></div>
-            <div><strong>Main crops</strong><span id="farmProfileCardCrops">Not provided</span></div>
-          </div>
-          <div id="farmProfileQr" class="farm-profile-qr" aria-label="QR code with profile details"></div>
-        </div>
-        <div class="farm-profile-footer">Personal-use profile only. Not an identity document or proof of land ownership.</div>
-      </article>
-    </div>
-    <p style="font-size:13px;color:var(--muted);margin:14px 0 0;">QR mein sirf is card par bhari profile details hongi. Print karne ke liye browser dialog mein printer ya Save as PDF chunein.</p>
-  `;
-
-  const fields = {
-    name: document.getElementById('farmProfileName'),
-    farm: document.getElementById('farmProfileFarm'),
-    village: document.getElementById('farmProfileVillage'),
-    crops: document.getElementById('farmProfileCrops')
-  };
-  let photoUrl = '';
-
-  function updateFarmProfileCard() {
-    const values = {
-      name: fields.name.value.trim() || 'Your name',
-      farm: fields.farm.value.trim() || 'Not provided',
-      village: fields.village.value.trim() || 'Not provided',
-      crops: fields.crops.value.trim() || 'Not provided'
-    };
-    document.getElementById('farmProfileCardName').textContent = values.name;
-    document.getElementById('farmProfileCardFarm').textContent = values.farm;
-    document.getElementById('farmProfileCardVillage').textContent = values.village;
-    document.getElementById('farmProfileCardCrops').textContent = values.crops;
-
-    const qr = document.getElementById('farmProfileQr');
-    qr.replaceChildren();
-    const qrText = [
-      'PERSONAL FARM PROFILE - NOT A GOVERNMENT ID',
-      `Name: ${values.name}`,
-      `Farm: ${values.farm}`,
-      `Village/area: ${values.village}`,
-      `Main crops: ${values.crops}`
-    ].join('\n');
-    new QRCode(qr, { text: qrText, width: 80, height: 80 });
-  }
-
-  Object.values(fields).forEach(input => input.addEventListener('input', updateFarmProfileCard));
-  document.getElementById('farmProfilePhotoInput').addEventListener('change', event => {
-    const file = event.target.files[0];
-    if (!file) return;
-    if (photoUrl) URL.revokeObjectURL(photoUrl);
-    photoUrl = URL.createObjectURL(file);
-    const image = document.getElementById('farmProfileCardPhoto');
-    image.src = photoUrl;
-    image.classList.remove('hidden');
-  });
-  document.getElementById('farmProfilePrint').addEventListener('click', () => processAction(() => {
-    document.body.classList.add('printing-farm-profile');
-    window.addEventListener('afterprint', () => document.body.classList.remove('printing-farm-profile'), { once: true });
-    window.print();
-  }));
-  updateFarmProfileCard();
-}
 
 // ============================================
 // UTR पेमेंट लॉजिक

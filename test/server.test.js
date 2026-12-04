@@ -100,14 +100,6 @@ test('wallet top-ups are credited once and wallet charges use server prices', as
   assert.equal(charge.status, 200);
   assert.equal(chargeResult.balance, 70);
 
-  const farmProfileCharge = await fetch(`${baseUrl}/api/wallet/charge`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: userCookie },
-    body: JSON.stringify({ type: 'service', itemId: 'farmProfileCard' })
-  });
-  const farmProfileResult = await farmProfileCharge.json();
-  assert.equal(farmProfileCharge.status, 200);
-  assert.equal(farmProfileResult.balance, 50);
-
   const insufficientPlan = await fetch(`${baseUrl}/api/wallet/charge`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: userCookie },
     body: JSON.stringify({ type: 'plan', itemId: 'monthly' })
@@ -126,19 +118,18 @@ test('wallet top-ups are credited once and wallet charges use server prices', as
   });
   const planResult = await planPayment.json();
   assert.equal(planPayment.status, 200);
-  assert.equal(planResult.balance, 751);
+  assert.equal(planResult.balance, 771);
   assert.ok(planResult.expiry > Date.now());
 
   const wallet = await fetch(`${baseUrl}/api/wallet`, { headers: { Cookie: userCookie } });
   const walletResult = await wallet.json();
-  assert.equal(walletResult.balance, 751);
-  assert.equal(walletResult.transactions.length, 5);
+  assert.equal(walletResult.balance, 771);
+  assert.equal(walletResult.transactions.length, 4);
   assert.equal(walletResult.transactions[0].type, 'debit');
   assert.equal(walletResult.transactions[0].description, 'Premium plan');
   assert.equal(walletResult.transactions[1].type, 'credit');
   assert.equal(walletResult.transactions[2].description, 'Service payment');
-  assert.equal(walletResult.transactions[3].description, 'Service payment');
-  assert.equal(walletResult.transactions[4].type, 'credit');
+  assert.equal(walletResult.transactions[3].type, 'credit');
 });
 
 test('invalid JSON returns a clear 400 response', async () => {
