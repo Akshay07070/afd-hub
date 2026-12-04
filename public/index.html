@@ -220,6 +220,15 @@
       <h2 style="margin:0;">My Wallet</h2>
     </div>
     <div class="wallet-grid">
+      <div class="wallet-card hidden" id="walletCheckout" style="grid-column:1/-1;">
+        <h3>Continue download</h3>
+        <p id="walletCheckoutDetails" style="margin-bottom:8px;"></p>
+        <p id="walletCheckoutMessage" style="color:var(--muted);font-size:13px;"></p>
+        <div class="wallet-add-row">
+          <button type="button" id="walletCheckoutPay" onclick="completePendingWalletAction()">Pay and continue</button>
+          <button type="button" onclick="cancelPendingWalletAction()" style="background:#64748b;">Cancel</button>
+        </div>
+      </div>
       <div class="wallet-card">
         <h3>Wallet Balance</h3>
         <span class="wallet-balance" id="walletBalance">₹0</span>
@@ -272,6 +281,7 @@ let currentPaymentType = null;
 let currentPlanId = null;
 let currentPaymentAmount = 0;
 let currentWalletBalance = 0;
+let pendingWalletAction = null;
 
 const SERVICES = {
   passportPhoto12: { name: "12 Photos (4x6 Paper)", icon: "📸", price: 50 },
@@ -469,8 +479,11 @@ function openTool(id) {
 // ============================================
 function processAction(callback) {
   if (isPremium()) { callback(); return; }
-  const amount = SERVICES[currentService].price;
-  showUTRModal(amount, 'service', null, callback);
+  const service = SERVICES[currentService];
+  if (!service) return alert('इस काम के लिए wallet payment उपलब्ध नहीं है।');
+  pendingWalletAction = { callback, itemId: currentService, name: service.name, amount: service.price };
+  showWallet();
+  renderWalletCheckout();
 }
 
 function buyPlan(planId) {
@@ -589,6 +602,7 @@ async function loadWallet() {
     if (!response.ok) throw new Error(result.error || 'Wallet load nahi ho paya.');
     currentWalletBalance = result.balance;
     document.getElementById('walletBalance').innerText = `₹${result.balance}`;
+    renderWalletCheckout();
     list.innerHTML = '';
     if (!result.transactions.length) {
       const empty = document.createElement('p');
@@ -616,6 +630,66 @@ async function loadWallet() {
   } catch (error) {
     list.textContent = error.message;
   }
+}
+
+function renderWalletCheckout() {
+  const checkout = document.getElementById('walletCheckout');
+  if (!checkout) return;
+  if (!pendingWalletAction) {
+    checkout.classList.add('hidden');
+    return;
+  }
+  checkout.classList.remove('hidden');
+  document.getElementById('walletCheckoutDetails').innerText = `${pendingWalletAction.name} · ₹${pendingWalletAction.amount}`;
+  const enoughBalance = currentWalletBalance >= pendingWalletAction.amount;
+  document.getElementById('walletCheckoutMessage').innerText = pendingWalletAction.paid
+    ? 'Payment successful. Download shuru karne ke liye neeche click karein.'
+    : enoughBalance
+      ? 'Wallet balance se payment karein; uske baad download option milega.'
+      : `Balance ₹${currentWalletBalance} hai. Pehle kam se kam ₹${pendingWalletAction.amount} wallet mein add karein.`;
+  const button = document.getElementById('walletCheckoutPay');
+  button.disabled = !pendingWalletAction.paid && !enoughBalance;
+  button.innerText = pendingWalletAction.paid ? 'Download now' : enoughBalance ? `Pay ₹${pendingWalletAction.amount} and continue` : 'Add money to continue';
+}
+
+async function completePendingWalletAction() {
+  if (!pendingWalletAction) return;
+  const action = pendingWalletAction;
+  const button = document.getElementById('walletCheckoutPay');
+  if (action.paid) {
+    button.disabled = true;
+    try {
+      const callbackResult = action.callback();
+      pendingWalletAction = null;
+      renderWalletCheckout();
+      if (callbackResult && typeof callbackResult.then === 'function') await callbackResult;
+    } catch (error) {
+      button.disabled = false;
+      document.getElementById('walletCheckoutMessage').innerText = `Payment complete. Download retry karein: ${error.message}`;
+    }
+    return;
+  }
+  button.disabled = true;
+  button.innerText = 'Processing payment...';
+  try {
+    const response = await fetch('/api/wallet/charge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'service', itemId: action.itemId })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Wallet payment failed.');
+    action.paid = true;
+    await loadWallet();
+  } catch (error) {
+    document.getElementById('walletCheckoutMessage').innerText = error.message;
+    await loadWallet();
+  }
+}
+
+function cancelPendingWalletAction() {
+  pendingWalletAction = null;
+  renderWalletCheckout();
 }
 
 function requestWalletTopup() {
