@@ -7,7 +7,7 @@ const path = require('node:path');
 const testDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'css-app-test-'));
 const previousDbFile = process.env.USER_DB_FILE;
 const previousAdminPassword = process.env.ADMIN_PASSWORD;
-process.env.USER_DB_FILE = path.join(testDirectory, 'users.json');
+process.env.USER_DB_FILE = path.join(testDirectory, 'database', 'users.json');
 process.env.ADMIN_PASSWORD = 'test-owner-password';
 const app = require('../server');
 
@@ -55,6 +55,8 @@ test('wallet top-ups are credited once and wallet charges use server prices', as
     body: JSON.stringify({ phone, name: 'Wallet Test', password })
   });
   assert.equal(register.status, 200);
+  const savedUsers = JSON.parse(fs.readFileSync(process.env.USER_DB_FILE, 'utf8'));
+  assert.equal(savedUsers[phone].name, 'Wallet Test');
 
   const login = await fetch(`${baseUrl}/api/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },

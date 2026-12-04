@@ -4,6 +4,7 @@ const multer = require('multer');
 const { PDFDocument } = require('pdf-lib');
 const fs = require('fs');
 const crypto = require('crypto');
+const path = require('path');
 
 const app = express();
 app.use(cors({ origin: false }));
@@ -24,7 +25,14 @@ const upload = multer({
   fileFilter: (req, file, callback) => callback(null, file.mimetype === 'application/pdf')
 });
 
-const DB_FILE = process.env.USER_DB_FILE || 'users.json';
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __dirname;
+const DB_FILE = path.resolve(process.env.USER_DB_FILE || path.join(DATA_DIR, 'users.json'));
+const LEGACY_DB_FILE = path.join(__dirname, 'users.json');
+fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
+if (process.env.DATA_DIR && DB_FILE !== LEGACY_DB_FILE && !fs.existsSync(DB_FILE) && fs.existsSync(LEGACY_DB_FILE)) {
+  fs.copyFileSync(LEGACY_DB_FILE, DB_FILE);
+  console.log('Migrated users.json to DATA_DIR.');
+}
 let usersDB = {};
 if (fs.existsSync(DB_FILE)) {
   try {
