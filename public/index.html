@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AFD hub</title>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css">
@@ -97,30 +96,6 @@
   .wallet-credit { color:#15803d; }
   .wallet-debit { color:#b91c1c; }
   @media (max-width:640px) { .wallet-grid { grid-template-columns:1fr; } .wallet-add-row { flex-direction:column; } }
-
-  .qr-scan-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; }
-  .qr-scan-panel, .qr-result-panel { min-width:0; padding:18px; border:1px solid var(--line); border-radius:10px; background:#fff; }
-  .qr-scan-panel h3, .qr-result-panel h3 { margin:0 0 12px; }
-  #qrReader { width:100%; min-height:100px; overflow:hidden; border-radius:8px; background:#f1f5f9; }
-  #qrReader video { max-width:100%; }
-  .qr-scan-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
-  .qr-scan-actions button { padding:10px 12px; border:0; border-radius:8px; background:var(--brand); color:#fff; font-weight:700; cursor:pointer; }
-  .qr-scan-status { min-height:20px; color:var(--muted); font-size:13px; }
-  .qr-print-sheet { padding:18px; border:1px solid var(--line); border-radius:8px; background:#fff; }
-  .qr-print-heading { margin:-18px -18px 14px; padding:12px 18px; border-radius:7px 7px 0 0; background:#2563eb; color:#fff; font-size:17px; font-weight:800; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-  .qr-print-sheet h3 { margin:0 0 6px; }
-  .qr-print-sheet p { color:var(--muted); font-size:12px; }
-  #qrPrintableText { min-height:90px; margin:12px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.5 monospace; }
-  .qr-print-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  .qr-print-actions .btn-process { margin-top:10px; }
-  .qr-print-actions .btn-process:disabled { opacity:.5; cursor:not-allowed; }
-  @media (max-width:520px) { .qr-print-actions { grid-template-columns:1fr; } }
-  @media (max-width:700px) { .qr-scan-grid { grid-template-columns:1fr; } }
-  @media print {
-    body.printing-qr-result * { visibility:hidden !important; }
-    body.printing-qr-result #qrPrintSheet, body.printing-qr-result #qrPrintSheet * { visibility:visible !important; }
-    body.printing-qr-result #qrPrintSheet { position:fixed; left:0; top:0; width:180mm; min-height:100mm; margin:0; padding:12mm; border:0; border-radius:0; box-shadow:none; }
-  }
 
   .tool-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
   .back-btn { background:#fff; border:1px solid #ccc; padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:bold;}
@@ -312,7 +287,6 @@ let currentWalletBalance = 0;
 let pendingWalletAction = null;
 
 const SERVICES = {
-  qrScanPrint: { name: "QR Scan & Print", icon: "🔍", price: 5 },
   passportPhoto12: { name: "12 Photos (4x6 Paper)", icon: "📸", price: 50 },
   passportPhoto6:  { name: "6 Photos (4x6 Paper)", icon: "📸", price: 30 },
   cropImage:     { name: "Crop Image", icon: "✂️", price: 10 },
@@ -446,7 +420,7 @@ function renderHome() {
   const grid = document.getElementById("servicesGrid"); if(!grid) return; grid.innerHTML = "";
   Object.entries(SERVICES).forEach(([id, s]) => {
     const card = document.createElement("div"); card.className = "service-card";
-    const priceLabel = isPremium() ? 'FREE' : id === 'qrScanPrint' ? '₹5–₹10' : '₹' + s.price;
+    const priceLabel = isPremium() ? 'FREE' : '₹' + s.price;
     card.innerHTML = `<div class="service-icon">${s.icon}</div><h3 style="margin:0 0 10px;">${s.name}</h3><div class="service-price">${priceLabel}</div>`;
     card.onclick = () => openTool(id); grid.appendChild(card);
   });
@@ -473,7 +447,6 @@ function renderPricing() {
 }
 
 let currentAppView = { type: 'home' };
-let activeQrScannerStop = null;
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 history.replaceState({ afdHubView: currentAppView }, '', location.href);
 window.addEventListener('popstate', event => {
@@ -493,10 +466,6 @@ function navigateAppView(view) {
 }
 
 function renderAppView(view) {
-  if (activeQrScannerStop && (view.type !== 'tool' || view.serviceId !== 'qrScanPrint')) {
-    activeQrScannerStop();
-    activeQrScannerStop = null;
-  }
   document.getElementById('homeView').classList.add('hidden');
   document.getElementById('pricingView').classList.add('hidden');
   document.getElementById('walletView').classList.add('hidden');
@@ -528,7 +497,6 @@ function renderAppView(view) {
     else if(currentService === 'splitPdf') renderSplitPdfTool(body);
     else if(currentService === 'compressPdf') renderCompressPdfTool(body);
     else if(currentService === 'aadhaarPrint') renderAadhaarTool(body);
-    else if(currentService === 'qrScanPrint') renderQrScanPrintTool(body);
   } else {
     currentService = null;
     setActiveNav('navHomeBtn');
@@ -541,216 +509,6 @@ function showPricing() { navigateAppView({ type: 'pricing' }); }
 function goHome() { navigateAppView({ type: 'home' }); }
 function showWallet() { navigateAppView({ type: 'wallet' }); }
 function openTool(id) { if (SERVICES[id]) navigateAppView({ type: 'tool', serviceId: id }); }
-
-function renderQrScanPrintTool(body) {
-  body.innerHTML = `
-    <div class="qr-scan-grid">
-      <section class="qr-scan-panel">
-        <h3>Scan a QR code</h3>
-        <div id="qrReader"></div>
-        <div class="qr-scan-actions">
-          <button type="button" id="qrStartCamera">Start camera</button>
-          <button type="button" id="qrStopCamera" disabled>Stop camera</button>
-        </div>
-        <label for="qrImageInput">Or upload an image containing a QR code</label>
-        <input id="qrImageInput" type="file" accept="image/*">
-        <p id="qrScanStatus" class="qr-scan-status" role="status">Allow camera access to scan, or upload a QR image.</p>
-      </section>
-      <section class="qr-result-panel">
-        <h3>Print preview</h3>
-        <article id="qrPrintSheet" class="qr-print-sheet">
-          <div class="qr-print-heading">Scanned QR content</div>
-          <p>Text decoded from the QR code</p>
-          <pre id="qrPrintableText">No QR code scanned yet.</pre>
-        </article>
-        <div class="qr-print-actions">
-          <button type="button" class="btn-process" id="qrColorPrintButton" disabled>Color print · ₹10</button>
-          <button type="button" class="btn-process" id="qrWhatsAppPrintButton" disabled>WhatsApp print · ₹5</button>
-        </div>
-        <p id="qrPrinterStatus" class="qr-scan-status" role="status">Checking shop printer...</p>
-        <p id="qrColorPrintStatus" class="qr-scan-status" role="status"></p>
-        <p id="qrShareStatus" class="qr-scan-status" role="status"></p>
-      </section>
-    </div>
-  `;
-
-  const status = document.getElementById('qrScanStatus');
-  const result = document.getElementById('qrPrintableText');
-  const colorPrintButton = document.getElementById('qrColorPrintButton');
-  const whatsAppPrintButton = document.getElementById('qrWhatsAppPrintButton');
-  const printerStatus = document.getElementById('qrPrinterStatus');
-  const colorPrintStatus = document.getElementById('qrColorPrintStatus');
-  const startButton = document.getElementById('qrStartCamera');
-  const stopButton = document.getElementById('qrStopCamera');
-  let scanner = null;
-  let cameraRunning = false;
-  let scanHandled = false;
-  let printBridgeOnline = false;
-  let printJobPending = false;
-
-  function updateColorPrintButton() {
-    colorPrintButton.disabled = !scanHandled || !printBridgeOnline || printJobPending;
-  }
-
-  function getScanner() {
-    if (!window.Html5Qrcode) throw new Error('QR scanner load nahi hua. Page refresh karke phir try karein.');
-    if (!scanner) scanner = new Html5Qrcode('qrReader');
-    return scanner;
-  }
-
-  function showScanResult(decodedText) {
-    scanHandled = true;
-    result.textContent = decodedText;
-    updateColorPrintButton();
-    whatsAppPrintButton.disabled = false;
-    status.textContent = 'QR read ho gaya. Print preview check karein.';
-  }
-
-  async function updatePrintBridgeStatus() {
-    try {
-      const response = await fetch('/api/print-bridge/status');
-      if (!response.ok) throw new Error('Printer status unavailable');
-      const data = await response.json();
-      printBridgeOnline = data.online === true;
-      printerStatus.textContent = printBridgeOnline
-        ? 'Shop printer online hai.'
-        : 'Shop printer offline hai. Auto-print ke liye shop PC print agent online hona chahiye.';
-    } catch (error) {
-      printBridgeOnline = false;
-      printerStatus.textContent = 'Shop printer status check nahi ho paya. Login aur connection check karein.';
-    }
-    updateColorPrintButton();
-  }
-
-  async function stopCamera() {
-    if (!scanner || !cameraRunning) return;
-    await scanner.stop();
-    cameraRunning = false;
-    startButton.disabled = false;
-    stopButton.disabled = true;
-  }
-
-  const printerStatusInterval = setInterval(updatePrintBridgeStatus, 10000);
-  activeQrScannerStop = () => {
-    clearInterval(printerStatusInterval);
-    stopCamera().catch(() => {});
-  };
-  updatePrintBridgeStatus();
-
-  startButton.addEventListener('click', async () => {
-    if (cameraRunning) return;
-    scanHandled = false;
-    status.textContent = 'Camera start ho raha hai...';
-    startButton.disabled = true;
-    try {
-      scanner = getScanner();
-      await scanner.start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 220, height: 220 } },
-        async decodedText => {
-          if (scanHandled) return;
-          showScanResult(decodedText);
-          await stopCamera();
-        },
-        () => {}
-      );
-      cameraRunning = true;
-      stopButton.disabled = false;
-      status.textContent = 'QR code ko camera ke frame mein rakhein.';
-    } catch (error) {
-      startButton.disabled = false;
-      status.textContent = error.message || 'Camera start nahi ho paya. Camera permission check karein.';
-    }
-  });
-
-  stopButton.addEventListener('click', async () => {
-    try {
-      await stopCamera();
-      status.textContent = 'Camera band hai.';
-    } catch (error) {
-      status.textContent = 'Camera band nahi ho paya. Page close karke camera rok sakte hain.';
-    }
-  });
-
-  document.getElementById('qrImageInput').addEventListener('change', async event => {
-    const file = event.target.files[0];
-    if (!file) return;
-    try {
-      await stopCamera();
-      scanHandled = false;
-      status.textContent = 'Image scan ho rahi hai...';
-      const decodedText = await getScanner().scanFile(file, true);
-      showScanResult(decodedText);
-    } catch (error) {
-      status.textContent = 'Is image mein QR code nahi mila. Clear image try karein.';
-    } finally {
-      event.target.value = '';
-    }
-  });
-
-  async function sendQrPrintJob() {
-    if (!scanHandled || !printBridgeOnline || printJobPending) return;
-    printJobPending = true;
-    colorPrintStatus.textContent = 'Print job shop printer ko bhej raha hai...';
-    updateColorPrintButton();
-    try {
-      const response = await fetch('/api/qr-print-jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: result.textContent })
-      });
-      const created = await response.json();
-      if (!response.ok) throw new Error(created.error || 'Print request bheji nahi ja saki.');
-      colorPrintStatus.textContent = created.amountCharged === 0
-        ? 'Print job queue mein hai. Premium account ke liye charge nahi hua.'
-        : '₹10 wallet se deduct hua. Shop printer ka wait kar rahe hain...';
-
-      for (let attempt = 0; attempt < 120; attempt += 1) {
-        if (currentService !== 'qrScanPrint') return;
-        await new Promise(resolve => setTimeout(resolve, 2500));
-        const statusResponse = await fetch(`/api/qr-print-jobs/${encodeURIComponent(created.jobId)}`);
-        const jobStatus = await statusResponse.json();
-        if (!statusResponse.ok) throw new Error(jobStatus.error || 'Print job status check nahi ho paya.');
-        if (jobStatus.status === 'completed') {
-          colorPrintStatus.textContent = 'Print complete. Shop printer se page nikal gaya hai.';
-          return;
-        }
-        if (jobStatus.status === 'failed') {
-          colorPrintStatus.textContent = jobStatus.refunded
-            ? `Print fail hua; ₹10 wallet mein refund kar diya. ${jobStatus.failureMessage || ''}`
-            : `Print fail hua: ${jobStatus.failureMessage || 'Printer error'}`;
-          await loadWallet();
-          return;
-        }
-      }
-      colorPrintStatus.textContent = 'Print job abhi queue mein hai. Shop printer/agent check karein.';
-    } catch (error) {
-      colorPrintStatus.textContent = error.message;
-    } finally {
-      printJobPending = false;
-      updateColorPrintButton();
-    }
-  }
-
-  colorPrintButton.addEventListener('click', sendQrPrintJob);
-
-  whatsAppPrintButton.addEventListener('click', () => processAction(() => {
-    const shareUrl = `https://wa.me/?text=${encodeURIComponent(result.textContent)}`;
-    const link = document.createElement('a');
-    link.href = shareUrl;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    document.getElementById('qrShareStatus').textContent = 'WhatsApp mein chat select karein; wahan se message ya print share kar sakte hain.';
-  }, {
-    itemId: 'qrPrintWhatsApp',
-    name: 'QR WhatsApp print',
-    amount: 5,
-    continueLabel: 'Open WhatsApp'
-  }));
-}
 
 // ============================================
 // UTR पेमेंट लॉजिक
